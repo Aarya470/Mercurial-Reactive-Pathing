@@ -13,14 +13,26 @@ import 'pplib_update_card_test.mocks.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  const update = LibraryUpdate(
+      name: 'PathplannerLib',
+      fileName: 'PathplannerLib.json',
+      currentVersion: '2026.1.2',
+      newVersion: '2026.1.3',
+      newJson: '{}');
+  late MockUpdateChecker updateChecker;
+
   Future<void> showCard(
-      WidgetTester widgetTester, RobotLibraryUpdate update) async {
+      WidgetTester widgetTester, RobotLibraryUpdate oldLibrary,
+      {List<LibraryUpdate> updates = const []}) async {
     FlutterError.onError = ignoreOverflowErrors;
 
-    var updateChecker = MockUpdateChecker();
+    updateChecker = MockUpdateChecker();
     when(updateChecker.checkRobotLibrary(
             projectDir: anyNamed('projectDir'), fs: anyNamed('fs')))
-        .thenAnswer((realInvocation) => Future.value(update));
+        .thenAnswer((realInvocation) => Future.value(oldLibrary));
+    when(updateChecker.findLibraryUpdates(
+            projectDir: anyNamed('projectDir'), fs: anyNamed('fs')))
+        .thenAnswer((realInvocation) => Future.value(updates));
 
     var fs = MemoryFileSystem();
     await widgetTester.pumpWidget(MaterialApp(
@@ -34,21 +46,32 @@ void main() {
     ));
   }
 
-  testWidgets('pplib update card', (widgetTester) async {
-    await showCard(widgetTester, RobotLibraryUpdate.newerVersion);
+  testWidgets('pplib update card lists updates and installs them',
+      (widgetTester) async {
+    await showCard(widgetTester, RobotLibraryUpdate.none, updates: [update]);
 
     // Card initially hidden
-    expect(find.text('Robot library update available!'), findsNothing);
+    expect(find.textContaining('Robot library updates'), findsNothing);
 
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('Robot library update available!'), findsOneWidget);
-    expect(find.text('Dismiss'), findsOneWidget);
+    expect(
+        find.text('Robot library updates: PathplannerLib 2026.1.2 → 2026.1.3'),
+        findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+
+    await widgetTester.tap(find.text('Update'));
+    await widgetTester.pumpAndSettle();
+
+    verify(updateChecker.installLibraryUpdates([update],
+            projectDir: anyNamed('projectDir'), fs: anyNamed('fs')))
+        .called(1);
+    expect(find.textContaining('Updated.'), findsOneWidget);
+    expect(find.text('Update'), findsNothing);
 
     await widgetTester.tap(find.text('Dismiss'));
     await widgetTester.pumpAndSettle();
-
-    expect(find.text('Robot library update available!'), findsNothing);
+    expect(find.textContaining('Updated.'), findsNothing);
   });
 
   testWidgets('pplib update card tells 1.x projects what to do',

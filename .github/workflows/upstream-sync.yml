@@ -1,0 +1,230 @@
+name: Follow official PathPlanner
+
+# Every day, check for a new official PathPlanner release. If there is one, bring its changes into
+# this fork (tools/upstream_sync.py), update PathplannerLib, Flutter and (in a new year) WPILib,
+# run every test, and publish our next release. If something needs a person (a conflict with our
+# changes, or a failing test), push the work to a branch and open an issue instead.
+
+on:
+  schedule:
+    - cron: '37 11 * * *' # every day, 6:37 am Eastern
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Official tag to update to, such as v2027.1.0 (empty = the newest)
+        required: false
+        type: string
+      release:
+        description: Publish a release when the tests pass (off = only push a branch)
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Look for a new official release
+        id: check
+        run: python3 tools/upstream_sync.py check --tag "${{ inputs.tag }}"
+
+      # Someone may be finishing a stuck update on its branch: don't redo it (and overwrite their
+      # work) every morning. Running it by hand still does.
+      - name: Skip if a person is already on it
+        id: busy
+        if: steps.check.outputs.needed == 'true' && github.event_name == 'schedule'
+        run: |
+          if git ls-remote --exit-code origin "refs/heads/upstream-sync/${{ steps.check.outputs.tag }}" > /dev/null; then
+            echo "The upstream-sync/${{ steps.check.outputs.tag }} branch exists: waiting for it to be finished." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bring it in
+        id: apply
+        if: steps.check.outputs.needed == 'true' && steps.busy.outputs.skip != 'true'
+        run: python3 tools/upstream_sync.py apply --tag "${{ steps.check.outputs.tag }}"
+
+      # ------------------------------------------------------------ test the app
+
+      - name: Read the Flutter version
+        if: steps.apply.outputs.result == 'applied'
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@v2
+        if: steps.apply.outputs.result == 'applied'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: App - analyze, test and build
+        if: steps.apply.outputs.result == 'applied'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ninja-build libgtk-3-dev
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+          flutter analyze
+          flutter test
+          flutter build linux --release
+
+      - name: Save pubspec.lock if pub get changed it
+        if: steps.apply.outputs.result == 'applied'
+        run: |
+          if ! git diff --quiet -- pubspec.lock; then
+            git add pubspec.lock
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --amend --no-edit -q
+          fi
+
+      # ------------------------------------------------------------ test the robot library
+
+      - uses: actions/setup-java@v5
+        if: steps.apply.outputs.result == 'applied'
+        with:
+          java-version: '17'
+          distribution: 'zulu'
+
+      - name: Find the Robot Detection version
+        id: rd
+        if: steps.apply.outputs.result == 'applied'
+        run: echo "version=$(sed -n "s/^def robotDetectionVersion = '\(.*\)'/\1/p" reactive-pathing/build.gradle)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        if: steps.apply.outputs.result == 'applied'
+        with:
+          repository: Aarya470/FRC-Robot-Vision
+          ref: v${{ steps.rd.outputs.version }}
+          path: robot-detection-src
+
+      - name: Robot library - build and test
+        if: steps.apply.outputs.result == 'applied'
+        run: |
+          (cd robot-detection-src && chmod +x gradlew && ./gradlew publishToMavenLocal -PreleaseVersion=${{ steps.rd.outputs.version }})
+          rm -rf robot-detection-src
+          cd reactive-pathing && chmod +x gradlew && ./gradlew build publishToMavenLocal -PreleaseVersion=${{ steps.apply.outputs.version }}
+
+      # The example robot project with this version: proves a team's robot code builds with it
+      - name: Example robot project - build
+        if: steps.apply.outputs.result == 'applied'
+        working-directory: ./examples/backup-paths-java
+        run: |
+          echo "allprojects { repositories { mavenLocal() } }" > "$RUNNER_TEMP/local.gradle"
+          chmod +x gradlew
+          ./gradlew build --init-script "$RUNNER_TEMP/local.gradle"
+
+      # ------------------------------------------------------------ all good: publish
+
+      - name: Publish the release
+        if: >-
+          steps.apply.outputs.result == 'applied' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || inputs.release)
+        env:
+          VERSION: ${{ steps.apply.outputs.version }}
+        run: |
+          git tag "v${VERSION}"
+          # Both or neither: a tag without main would block every later run
+          git push --atomic origin HEAD:main "v${VERSION}"
+          # A push from this workflow doesn't start other workflows, so start the release by hand
+          gh workflow run release.yml --ref "v${VERSION}" -f version="${VERSION}"
+          echo "Released v${VERSION} with official PathPlanner ${{ steps.check.outputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push to a branch only (release turned off)
+        if: >-
+          steps.apply.outputs.result == 'applied' &&
+          (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && !inputs.release))
+        run: git push --force origin "HEAD:refs/heads/upstream-sync/${{ steps.check.outputs.tag }}"
+
+      # ------------------------------------------------------------ needs a person
+
+      - name: Push the work to a branch
+        id: branch
+        if: >-
+          always() && steps.apply.outcome == 'success' &&
+          (steps.apply.outputs.result == 'conflicts' || failure())
+        run: |
+          BRANCH="upstream-sync/${{ steps.check.outputs.tag }}"
+          git push --force origin "HEAD:refs/heads/${BRANCH}"
+          echo "name=${BRANCH}" >> "$GITHUB_OUTPUT"
+
+      - name: Open an issue
+        if: >-
+          always() && steps.check.outputs.needed == 'true' && steps.busy.outputs.skip != 'true' &&
+          (steps.apply.outputs.result == 'conflicts' || failure())
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          CURRENT: ${{ steps.check.outputs.current }}
+          VERSION: ${{ steps.apply.outputs.version }}
+          CONFLICTS: ${{ steps.apply.outputs.conflicts }}
+          APPLY_OUTCOME: ${{ steps.apply.outcome }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Updating to official PathPlanner ${TAG} needs a hand"
+          {
+            echo "Official PathPlanner released **${TAG}** (this fork has ${CURRENT}). The automatic update stopped: [see the run](${RUN_URL})."
+            echo
+            if [ "${APPLY_OUTCOME}" != "success" ]; then
+              echo "### The update script stopped"
+              echo
+              echo "Nothing was changed. The run log says why (for example official's site or WPILib's couldn't be reached)."
+            elif [ -n "${CONFLICTS}" ]; then
+              echo "### Conflicts with this fork's own changes"
+              echo
+              echo "${CONFLICTS}" | sed 's/^/- `/; s/$/`/'
+              echo
+              echo "Text files have \`<<<<<<< ours\` / \`>>>>>>> theirs\` markers: keep what both sides need."
+              echo "A file without markers couldn't be merged at all (official deleted, renamed or replaced it, or it's binary): compare it with official ${TAG} by hand."
+            else
+              echo "### A check failed after the update"
+              echo
+              echo "An analyze, test or build step failed (the app, the robot library or the example robot project). The run log shows which one."
+            fi
+            echo
+            if [ -n "${BRANCH}" ]; then
+              echo "### To finish it"
+              echo
+              echo '```'
+              echo "git fetch origin ${BRANCH}"
+              echo "git checkout -B update origin/${BRANCH}"
+              echo "# fix the files, then"
+              echo "git commit -am \"Finish updating to official PathPlanner ${TAG}\""
+              echo "git push origin update:main"
+              echo '```'
+              echo
+              echo "Then run the **Release** workflow (Actions tab) with version **${VERSION}**. The notes are already in CHANGELOG.md."
+            fi
+          } > issue.md
+          EXISTING=$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number')
+          if [ -n "${EXISTING}" ]; then
+            gh issue comment "${EXISTING}" --body-file issue.md
+          else
+            gh issue create --title "${TITLE}" --body-file issue.md
+          fi
+
+      # ------------------------------------------------------------ stay switched on
+
+      # GitHub turns off scheduled workflows in a repository with no commits for 60 days.
+      # Switching this one off and on again counts as activity, so it keeps running.
+      - name: Keep the daily check switched on
+        if: always() && github.event_name == 'schedule'
+        run: |
+          LAST=$(git log -1 --format=%ct origin/main)
+          if [ $(( $(date +%s) - LAST )) -gt $(( 45 * 24 * 3600 )) ]; then
+            gh workflow disable upstream-sync.yml || true
+            for i in 1 2 3 4 5; do gh workflow enable upstream-sync.yml && break; sleep 10; done
+          fi

@@ -2,6 +2,15 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
+## 2.4.0
+
+- The robot library, Robot Detection and the example robot project are rewritten in the same simple style as FRC Team 1089's robot code: 4-space indents, plain `if`/`else` instead of `? :`, `new SequentialCommandGroup(...)` and the other command classes instead of `Commands.` shortcuts, loops instead of `removeIf`, and fewer comments. Nothing a team calls has changed, and every test still passes.
+- Fixed: in teleop, a robot seen less than 1 m to the side of our robot stopped counting as an obstacle while we drove past it. Now only a sighting right on top of our robot (closer than 0.5 m) is ignored.
+- The example robot project uses `Constants` for its numbers and drives the same way with less code.
+- The example uses Reactive Autonomous Pathing 2.4.0 and Robot Detection 2.0.2.
+- The app checks the robot project's PathplannerLib, Robot Detection, Reactive Autonomous Pathing and PhotonLib when you open it. If newer versions are out for the same FRC year, a card lists them with an **Update** button that installs them into the project.
+- This fork now follows official PathPlanner on its own: every day it checks for a new official release, brings it in, runs every test (including building the example robot project) and publishes the next version. If it can't, it opens an issue. See "Staying up to date with official PathPlanner" in the README.
+
 ## 2.3.0
 
 Reacting in teleop: the driver holds a button and the robot does one job on its own.

@@ -21,78 +21,76 @@ import java.util.function.DoubleSupplier;
  * </ul>
  */
 class DriverCommand extends WrapperCommand {
-  /** A stick farther from the middle than this counts as moved */
-  static final double DEADBAND = 0.15;
+    static final double DEADBAND = 0.15;
 
-  private boolean sticksWereCentered;
-  private boolean takenOver;
+    private boolean sticksWereCentered;
+    private boolean takenOver;
 
-  DriverCommand(Command command) {
-    super(command);
-  }
+    DriverCommand(Command command) {
+        super(command);
+    }
 
-  @Override
-  public void initialize() {
-    sticksWereCentered = false;
-    takenOver = false;
-    if (DriverStation.isTeleop()) {
-      ReactivePathing.stopDriving(); // the pathfinder takes a moment to start: don't coast
+    @Override
+    public void initialize() {
+        sticksWereCentered = false;
+        takenOver = false;
+        if (DriverStation.isTeleop()) {
+            ReactivePathing.stopDriving();
+        }
+        super.initialize();
     }
-    super.initialize();
-  }
 
-  @Override
-  public boolean isFinished() {
-    if (super.isFinished()) {
-      return true;
+    @Override
+    public boolean isFinished() {
+        if (super.isFinished()) {
+            return true;
+        }
+        takenOver = driverTookOver();
+        if (takenOver && ReactivePathing.driveSubsystems.length > 0) {
+            CommandScheduler scheduler = CommandScheduler.getInstance();
+            Command top = scheduler.requiring(ReactivePathing.driveSubsystems[0]);
+            if (top != null && top != this) {
+                scheduler.cancel(top);
+                return false;
+            }
+        }
+        return takenOver;
     }
-    takenOver = driverTookOver();
-    if (takenOver && ReactivePathing.driveSubsystems.length > 0) {
-      // Inside a composition, finishing would start the next step: cancel the whole thing instead
-      CommandScheduler scheduler = CommandScheduler.getInstance();
-      Command top = scheduler.requiring(ReactivePathing.driveSubsystems[0]);
-      if (top != null && top != this) {
-        scheduler.cancel(top);
-        return false;
-      }
-    }
-    return takenOver;
-  }
 
-  @Override
-  public void end(boolean interrupted) {
-    super.end(interrupted || takenOver);
-    if (interrupted || takenOver) {
-      ReactivePathing.stopDriving();
+    @Override
+    public void end(boolean interrupted) {
+        super.end(interrupted || takenOver);
+        if (interrupted || takenOver) {
+            ReactivePathing.stopDriving();
+        }
     }
-  }
 
-  private boolean driverTookOver() {
-    DoubleSupplier[] sticks = ReactivePathing.driverSticks;
-    if (sticks == null || sticks.length == 0 || !DriverStation.isTeleopEnabled()) {
-      return false;
+    private boolean driverTookOver() {
+        DoubleSupplier[] sticks = ReactivePathing.driverSticks;
+        if (sticks == null || sticks.length == 0 || !DriverStation.isTeleopEnabled()) {
+            return false;
+        }
+        boolean moved = false;
+        for (DoubleSupplier stick : sticks) {
+            if (stick == null) {
+                continue;
+            }
+            double value;
+            try {
+                value = stick.getAsDouble();
+            } catch (RuntimeException e) {
+                continue;
+            }
+            if (Math.abs(value) > DEADBAND) {
+                moved = true;
+            }
+        }
+        if (!sticksWereCentered) {
+            if (!moved) {
+                sticksWereCentered = true;
+            }
+            return false;
+        }
+        return moved;
     }
-    boolean moved = false;
-    for (DoubleSupplier stick : sticks) {
-      if (stick == null) {
-        continue;
-      }
-      double value;
-      try {
-        value = stick.getAsDouble();
-      } catch (RuntimeException e) {
-        continue; // a broken stick can't take over
-      }
-      if (Math.abs(value) > DEADBAND) {
-        moved = true;
-      }
-    }
-    if (!sticksWereCentered) {
-      if (!moved) {
-        sticksWereCentered = true;
-      }
-      return false;
-    }
-    return moved;
-  }
 }

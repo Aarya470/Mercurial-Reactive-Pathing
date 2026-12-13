@@ -18,7 +18,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: 3.35.7
   APP_NAME: PathPlannerBackupPaths
   SITE_URL: https://aarya470.github.io/pathplanner-backup-reactive-autos-paths
 
@@ -70,6 +69,9 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ninja-build libgtk-3-dev
+
+      - name: Read the Flutter version (official PathPlanner's, kept up to date by upstream-sync)
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -164,6 +166,8 @@ jobs:
 
       - name: Make vendordep site
         run: |
+          # The FRC year is the year of the PathplannerLib we build against
+          FRC_YEAR=$(sed -n "s/^def pathplannerVersion = '\([0-9]\{4\}\).*/\1/p" reactive-pathing/build.gradle)
           mkdir -p site/repo
           cp -r reactive-pathing/build/repo/. site/repo/
           cat > site/ReactiveAutonomousPathing.json <<JSON
@@ -172,7 +176,7 @@ jobs:
               "name": "ReactiveAutonomousPathing",
               "version": "${VERSION}",
               "uuid": "592248b3-9c0a-4ccc-adf7-10f6f0189a04",
-              "frcYear": "2026",
+              "frcYear": "${FRC_YEAR}",
               "mavenUrls": [
                   "${SITE_URL}/repo"
               ],

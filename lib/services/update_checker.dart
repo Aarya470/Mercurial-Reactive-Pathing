@@ -96,6 +96,107 @@ class UpdateChecker {
 
     return RobotLibraryUpdate.none;
   }
+
+  /// The robot libraries this app works with, by their vendordep uuid. Their newer versions are
+  /// offered in the app, so teams don't have to look for them.
+  static const Map<String, String> followedLibraries = {
+    '1b42324f-17c6-4875-8e77-1c312bc8c786': 'PathplannerLib',
+    '69302fcf-8d64-4e4a-abe9-2343d663ce20': 'Robot Detection',
+    '592248b3-9c0a-4ccc-adf7-10f6f0189a04': 'Reactive Autonomous Pathing',
+    '515fe07e-bfc6-11fa-b3de-0242ac130004': 'PhotonLib',
+  };
+
+  /// Finds newer versions of the robot project's libraries (see [followedLibraries]), from the
+  /// jsonUrl in each vendordep file. Only versions for the same FRC year: moving to a new year
+  /// also needs a new WPILib, so that is left to the WPILib tools.
+  Future<List<LibraryUpdate>> findLibraryUpdates(
+      {required Directory projectDir,
+      required FileSystem fs,
+      Future<String> Function(Uri url)? download}) async {
+    download ??= http.read;
+    List<LibraryUpdate> updates = [];
+    Directory vendordeps = fs.directory(join(projectDir.path, 'vendordeps'));
+    if (!await vendordeps.exists()) {
+      return updates;
+    }
+
+    List<FileSystemEntity> files = await vendordeps.list().toList();
+    files.sort((a, b) => a.path.compareTo(b.path));
+    for (FileSystemEntity entity in files) {
+      if (entity is! File || !entity.path.endsWith('.json')) {
+        continue;
+      }
+      try {
+        Map<String, dynamic> local = jsonDecode(await entity.readAsString());
+        String? name = followedLibraries[local['uuid']];
+        String jsonUrl = local['jsonUrl'] ?? '';
+        if (name == null || jsonUrl.isEmpty) {
+          continue;
+        }
+
+        String remoteText = await download(Uri.parse(jsonUrl));
+        Map<String, dynamic> remote = jsonDecode(remoteText);
+        if (remote['uuid'] != local['uuid'] ||
+            remote['frcYear'] != local['frcYear']) {
+          continue;
+        }
+
+        String localVersion = local['version'];
+        String remoteVersion = remote['version'];
+        if (_parseVersion(remoteVersion) > _parseVersion(localVersion)) {
+          updates.add(LibraryUpdate(
+            name: name,
+            fileName: basename(entity.path),
+            currentVersion: localVersion,
+            newVersion: remoteVersion,
+            newJson: remoteText,
+          ));
+        }
+      } catch (e) {
+        // Offline, or a file we can't read: nothing to offer for it
+        Log.verbose('Could not check ${entity.path} for updates: $e');
+      }
+    }
+    return updates;
+  }
+
+  /// Writes the new vendordep files into the robot project. The libraries download the next time
+  /// the robot code builds with internet.
+  Future<void> installLibraryUpdates(List<LibraryUpdate> updates,
+      {required Directory projectDir, required FileSystem fs}) async {
+    for (LibraryUpdate update in updates) {
+      await fs
+          .file(join(projectDir.path, 'vendordeps', update.fileName))
+          .writeAsString(update.newJson);
+    }
+  }
+
+  /// PhotonLib versions start with a v, such as v2026.3.4
+  static Version _parseVersion(String version) {
+    if (version.startsWith('v')) {
+      return Version.parse(version.substring(1));
+    }
+    return Version.parse(version);
+  }
+}
+
+/// A newer version of one of the robot project's libraries.
+class LibraryUpdate {
+  final String name;
+  final String fileName;
+  final String currentVersion;
+  final String newVersion;
+
+  /// The new vendordep file
+  final String newJson;
+
+  const LibraryUpdate({
+    required this.name,
+    required this.fileName,
+    required this.currentVersion,
+    required this.newVersion,
+    required this.newJson,
+  });
 }
 
 /// What the robot project's robot library needs, from [UpdateChecker.checkRobotLibrary].

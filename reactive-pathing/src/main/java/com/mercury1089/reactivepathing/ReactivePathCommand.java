@@ -13,8 +13,12 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
-import edu.wpi.first.wpilibj2.command.Commands;
+import edu.wpi.first.wpilibj2.command.ParallelRaceGroup;
+import edu.wpi.first.wpilibj2.command.RunCommand;
+import edu.wpi.first.wpilibj2.command.SequentialCommandGroup;
 import edu.wpi.first.wpilibj2.command.Subsystem;
+import edu.wpi.first.wpilibj2.command.WaitCommand;
+import edu.wpi.first.wpilibj2.command.WaitUntilCommand;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,636 +47,549 @@ import java.util.List;
  * joins. Event markers on the part it skipped don't run.
  */
 public class ReactivePathCommand extends Command {
-  /**
-   * A robot whose middle is this close to the region's part of the path is "in the way", in
-   * meters: about half our robot's width plus half of theirs, so their bumpers would touch ours.
-   */
-  static final double BLOCKING_DISTANCE = 0.9;
+    static final double BLOCKING_DISTANCE = 0.9;
+    static final double SEARCH_AHEAD_METERS = 1.0;
+    static final double ROBOT_MEMORY_SECONDS = 0.5;
+    static final double HOLD_STILL_SECONDS = 0.5;
+    static final double MAX_PICKUP_SECONDS = 3.0;
 
-  /** How far ahead along the path to look for the robot each loop, in meters */
-  static final double SEARCH_AHEAD_METERS = 1.0;
+    private static class SeenRobot {
+        final Translation2d position;
+        final Sighting.Color color;
+        final double time;
 
-  /**
-   * How long a robot the camera saw is remembered after it drops out of the picture, in seconds.
-   * Robots drop out for a moment all the time: when they get too close to fit in the picture, when
-   * something hides them, or when the model misses a frame.
-   */
-  static final double ROBOT_MEMORY_SECONDS = 0.5;
-
-  /** A robot the camera saw, and when */
-  private static class SeenRobot {
-    final Translation2d position;
-    final Sighting.Color color;
-    final double time;
-
-    SeenRobot(Translation2d position, Sighting.Color color, double time) {
-      this.position = position;
-      this.color = color;
-      this.time = time;
-    }
-  }
-
-  private final List<SeenRobot> seenRobots = new ArrayList<>();
-
-  /** After reaching a game piece, keep the intake running this long (if there's no hasGamePiece) */
-  static final double HOLD_STILL_SECONDS = 0.5;
-
-  /** Give up on a pickup after this long */
-  static final double MAX_PICKUP_SECONDS = 3.0;
-
-  private enum Step {
-    FOLLOWING_PATH,
-    WAITING_FOR_ROBOT,
-    PICKING_UP,
-    GOING_BACK_TO_PATH,
-    DIVERTING,
-    FINISHED
-  }
-
-  /** One region, and what has happened with it so far */
-  private static class RegionState {
-    final Region region;
-    boolean done = false; // it reacted already, or the robot drove past it
-    boolean robotSeen = false; // robot regions: a robot was in the way while we were in the region
-
-    RegionState(Region region) {
-      this.region = region;
-    }
-  }
-
-  private final PathPlannerPath path;
-  private final List<Region> regions;
-  private final List<RegionState> regionStates = new ArrayList<>();
-
-  // The path's points, as drawn (on the blue side): where each one is, where it is along the path
-  // (waypoint relative), and how far along the path it is in meters
-  private final List<Translation2d> points = new ArrayList<>();
-  private final List<Double> pointPositions = new ArrayList<>();
-  private final List<Double> pointDistances = new ArrayList<>();
-
-  private Step step;
-  private Command current; // the command for the current step
-  private boolean currentFinished;
-  private int lastPointIndex; // the path point the robot was closest to last time
-  private RegionState activeRegion; // the region we are waiting at or picking up for
-  private double waitStartTime;
-  private double rejoinPos; // where the robot joins the path again after a pickup
-  private boolean finishAfterGoingBack;
-  private Command intake; // the intake command we started, or null
-  private boolean intakeRunByHand; // true if we run the intake command ourselves
-  private boolean reacting; // false if reacting is switched off for this run
-
-  public ReactivePathCommand(PathPlannerPath path, List<Region> regions) {
-    this.path = path;
-    this.regions = regions;
-    for (PathPoint point : path.getAllPathPoints()) {
-      points.add(point.position);
-      pointPositions.add(point.waypointRelativePos);
-      pointDistances.add(point.distanceAlongPath);
-    }
-
-    // We run the path follower and its event markers ourselves, so we need their subsystems.
-    // We don't need the intake: its command is started separately (see startIntake).
-    addRequirements(ReactivePathing.driveSubsystems);
-    addRequirements(EventScheduler.getSchedulerRequirements(path));
-    for (Region region : regions) {
-      if (region.divertPath != null) {
-        addRequirements(EventScheduler.getSchedulerRequirements(region.divertPath));
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- the command
-
-  @Override
-  public void initialize() {
-    current = null;
-    currentFinished = true;
-    activeRegion = null;
-    intake = null;
-    finishAfterGoingBack = false;
-    try {
-      reacting = ReactivePathing.reactingOn.getAsBoolean(); // read once, when the path starts
-    } catch (RuntimeException e) {
-      reacting = true;
-      DriverStation.reportError("Reactive Pathing: the reactOnlyWhen switch threw " + e, false);
-    }
-    seenRobots.clear();
-    regionStates.clear();
-    for (Region region : regions) {
-      regionStates.add(new RegionState(region));
-    }
-    startFollowing(0.0);
-  }
-
-  @Override
-  public void execute() {
-    rememberRobots();
-    if (step == Step.FOLLOWING_PATH) {
-      if (checkRegions()) {
-        return; // a region reacted and started a new step
-      }
-      runCurrent();
-      if (currentFinished) {
-        // The path is done. A region that ends right at the end of the path gets one last check.
-        if (!checkRegions()) {
-          setStep(Step.FINISHED);
+        SeenRobot(Translation2d position, Sighting.Color color, double time) {
+            this.position = position;
+            this.color = color;
+            this.time = time;
         }
-      }
+    }
 
-    } else if (step == Step.WAITING_FOR_ROBOT) {
-      ReactivePathing.stopDriving();
-      Region region = activeRegion.region;
-      double waited = Timer.getFPGATimestamp() - waitStartTime;
-      if (waited < region.waitSeconds) {
-        return; // keep waiting
-      }
-      // Done waiting. If the robot is still there, divert (if the region says to).
-      boolean stillBlocked = isBlocked(region);
-      if (stillBlocked && region.action == Region.Action.DIVERT && startDiverting(region)) {
-        return;
-      }
-      startFollowing(currentPathPosition());
+    private enum Step {
+        FOLLOWING_PATH,
+        WAITING_FOR_ROBOT,
+        PICKING_UP,
+        GOING_BACK_TO_PATH,
+        DIVERTING,
+        FINISHED
+    }
 
-    } else if (step == Step.PICKING_UP) {
-      runCurrent();
-      runIntakeByHand();
-      if (currentFinished) {
+    private static class RegionState {
+        final Region region;
+        boolean done = false;
+        boolean robotSeen = false;
+
+        RegionState(Region region) {
+            this.region = region;
+        }
+    }
+
+    private final PathPlannerPath path;
+    private final List<Region> regions;
+    private final List<SeenRobot> seenRobots = new ArrayList<>();
+    private final List<RegionState> regionStates = new ArrayList<>();
+    private final List<Translation2d> points = new ArrayList<>();
+    private final List<Double> pointPositions = new ArrayList<>();
+    private final List<Double> pointDistances = new ArrayList<>();
+    private Step step;
+    private Command current;
+    private boolean currentFinished;
+    private int lastPointIndex;
+    private RegionState activeRegion;
+    private double waitStartTime;
+    private double rejoinPos;
+    private boolean finishAfterGoingBack;
+    private Command intake;
+    private boolean intakeRunByHand;
+    private boolean reacting;
+
+    public ReactivePathCommand(PathPlannerPath path, List<Region> regions) {
+        this.path = path;
+        this.regions = regions;
+        for (PathPoint point : path.getAllPathPoints()) {
+            points.add(point.position);
+            pointPositions.add(point.waypointRelativePos);
+            pointDistances.add(point.distanceAlongPath);
+        }
+
+        addRequirements(ReactivePathing.driveSubsystems);
+        addRequirements(EventScheduler.getSchedulerRequirements(path));
+        for (Region region : regions) {
+            if (region.divertPath != null) {
+                addRequirements(EventScheduler.getSchedulerRequirements(region.divertPath));
+            }
+        }
+    }
+
+    @Override
+    public void initialize() {
+        current = null;
+        currentFinished = true;
+        activeRegion = null;
+        intake = null;
+        finishAfterGoingBack = false;
+        try {
+            reacting = ReactivePathing.reactingOn.getAsBoolean();
+        } catch (RuntimeException e) {
+            reacting = true;
+            DriverStation.reportError("Reactive Pathing: the reactOnlyWhen switch threw " + e, false);
+        }
+        seenRobots.clear();
+        regionStates.clear();
+        for (Region region : regions) {
+            regionStates.add(new RegionState(region));
+        }
+        startFollowing(0.0);
+    }
+
+    @Override
+    public void execute() {
+        rememberRobots();
+        if (step == Step.FOLLOWING_PATH) {
+            if (checkRegions()) {
+                return;
+            }
+            runCurrent();
+            if (currentFinished) {
+                if (!checkRegions()) {
+                    setStep(Step.FINISHED);
+                }
+            }
+
+        } else if (step == Step.WAITING_FOR_ROBOT) {
+            ReactivePathing.stopDriving();
+            Region region = activeRegion.region;
+            double waited = Timer.getFPGATimestamp() - waitStartTime;
+            if (waited < region.waitSeconds) {
+                return;
+            }
+            boolean stillBlocked = isBlocked(region);
+            if (stillBlocked && region.action == Region.Action.DIVERT && startDiverting(region)) {
+                return;
+            }
+            startFollowing(currentPathPosition());
+
+        } else if (step == Step.PICKING_UP) {
+            runCurrent();
+            runIntakeByHand();
+            if (currentFinished) {
+                stopIntake();
+                Region region = activeRegion.region;
+                if (region.action == Region.Action.DIVERT && startDiverting(region)) {
+                    return;
+                }
+                startGoingBack(region);
+            }
+
+        } else if (step == Step.GOING_BACK_TO_PATH) {
+            runCurrent();
+            if (currentFinished) {
+                if (finishAfterGoingBack) {
+                    setStep(Step.FINISHED);
+                } else {
+                    startFollowing(rejoinPos);
+                }
+            }
+
+        } else if (step == Step.DIVERTING) {
+            runCurrent();
+            if (currentFinished) {
+                setStep(Step.FINISHED);
+            }
+        }
+    }
+
+    @Override
+    public boolean isFinished() {
+        return step == Step.FINISHED;
+    }
+
+    @Override
+    public void end(boolean interrupted) {
+        stopCurrent();
         stopIntake();
-        Region region = activeRegion.region;
-        if (region.action == Region.Action.DIVERT && startDiverting(region)) {
-          return;
+        if (interrupted) {
+            ReactivePathing.stopDriving();
         }
-        startGoingBack(region);
-      }
+    }
 
-    } else if (step == Step.GOING_BACK_TO_PATH) {
-      runCurrent();
-      if (currentFinished) {
-        if (finishAfterGoingBack) {
-          setStep(Step.FINISHED);
-        } else {
-          startFollowing(rejoinPos);
+    private boolean checkRegions() {
+        if (!reacting) {
+            return false;
         }
-      }
-
-    } else if (step == Step.DIVERTING) {
-      runCurrent();
-      if (currentFinished) {
-        setStep(Step.FINISHED);
-      }
+        double pos = currentPathPosition();
+        for (RegionState state : regionStates) {
+            if (state.done) {
+                continue;
+            }
+            boolean reacted;
+            if (state.region.trigger == Region.Trigger.GAME_PIECE) {
+                reacted = checkGamePieceRegion(state, pos);
+            } else {
+                reacted = checkRobotRegion(state, pos);
+            }
+            if (reacted) {
+                return true;
+            }
+        }
+        return false;
     }
-  }
 
-  @Override
-  public boolean isFinished() {
-    return step == Step.FINISHED;
-  }
+    private boolean checkRobotRegion(RegionState state, double pos) {
+        Region region = state.region;
+        if (ReactivePathing.robotCamera == null) {
+            return false;
+        }
+        if (!state.robotSeen) {
+            state.robotSeen = region.contains(pos) && isBlocked(region);
+        }
+        boolean atRegionEnd = pos >= region.endPos;
+        if (!state.robotSeen || !atRegionEnd) {
+            return false;
+        }
 
-  @Override
-  public void end(boolean interrupted) {
-    stopCurrent();
-    stopIntake();
-    if (interrupted) {
-      ReactivePathing.stopDriving();
+        state.done = true;
+        if (region.waitSeconds > 0) {
+            stopCurrent();
+            activeRegion = state;
+            waitStartTime = Timer.getFPGATimestamp();
+            setStep(Step.WAITING_FOR_ROBOT);
+            return true;
+        }
+        if (region.action == Region.Action.DIVERT) {
+            return startDiverting(region);
+        }
+        return false;
     }
-  }
 
-  // ---------------------------------------------------------------- checking regions
-
-  /**
-   * Check every region that hasn't reacted yet.
-   *
-   * @return true if one reacted (and started a new step)
-   */
-  private boolean checkRegions() {
-    if (!reacting) {
-      return false; // switched off: just follow the path
-    }
-    double pos = currentPathPosition();
-    for (RegionState state : regionStates) {
-      if (state.done) {
-        continue;
-      }
-      boolean reacted;
-      if (state.region.trigger == Region.Trigger.GAME_PIECE) {
-        reacted = checkGamePieceRegion(state, pos);
-      } else {
-        reacted = checkRobotRegion(state, pos);
-      }
-      if (reacted) {
+    private boolean checkGamePieceRegion(RegionState state, double pos) {
+        Region region = state.region;
+        if (pos > region.endPos) {
+            state.done = true;
+            return false;
+        }
+        if (!region.contains(pos) || !canPickUp()) {
+            return false;
+        }
+        Translation2d piece = findGamePiece(region);
+        if (piece == null) {
+            return false;
+        }
+        state.done = true;
+        activeRegion = state;
+        startPickup(piece);
         return true;
-      }
-    }
-    return false;
-  }
-
-  /**
-   * A "robot in the way" region. A robot seen in the region is remembered. At the end of the
-   * region: wait (if it has a wait time), or divert (if it says to), or just keep going.
-   */
-  private boolean checkRobotRegion(RegionState state, double pos) {
-    Region region = state.region;
-    if (ReactivePathing.robotCamera == null) {
-      return false;
-    }
-    if (!state.robotSeen) {
-      state.robotSeen = region.contains(pos) && isBlocked(region);
-    }
-    // ">=" so a region that ends right at the end of the path still gets here
-    boolean atRegionEnd = pos >= region.endPos;
-    if (!state.robotSeen || !atRegionEnd) {
-      return false;
     }
 
-    state.done = true;
-    if (region.waitSeconds > 0) {
-      stopCurrent();
-      activeRegion = state;
-      waitStartTime = Timer.getFPGATimestamp();
-      setStep(Step.WAITING_FOR_ROBOT);
-      return true;
-    }
-    if (region.action == Region.Action.DIVERT) {
-      return startDiverting(region);
-    }
-    return false;
-  }
-
-  /** A game piece region: if a piece is in the zone while we're in the region, go get it. */
-  private boolean checkGamePieceRegion(RegionState state, double pos) {
-    Region region = state.region;
-    if (pos > region.endPos) {
-      state.done = true; // drove through without seeing a piece
-      return false;
-    }
-    if (!region.contains(pos) || !canPickUp()) {
-      return false;
-    }
-    Translation2d piece = findGamePiece(region);
-    if (piece == null) {
-      return false;
-    }
-    state.done = true;
-    activeRegion = state;
-    startPickup(piece);
-    return true;
-  }
-
-  /** @return true if a robot that counts for this region is near the region's part of the path */
-  private boolean isBlocked(Region region) {
-    for (SeenRobot robot : seenRobots) {
-      Translation2d robotPosition = robot.position;
-      if (!teamCounts(region.team, robot.color)) {
-        continue;
-      }
-      for (int i = 0; i < points.size(); i++) {
-        boolean inRegion = region.contains(pointPositions.get(i));
-        if (inRegion && onField(points.get(i)).getDistance(robotPosition) <= BLOCKING_DISTANCE) {
-          return true;
+    private boolean isBlocked(Region region) {
+        for (SeenRobot robot : seenRobots) {
+            Translation2d robotPosition = robot.position;
+            if (!teamCounts(region.team, robot.color)) {
+                continue;
+            }
+            for (int i = 0; i < points.size(); i++) {
+                boolean inRegion = region.contains(pointPositions.get(i));
+                if (inRegion && onField(points.get(i)).getDistance(robotPosition) <= BLOCKING_DISTANCE) {
+                    return true;
+                }
+            }
         }
-      }
-    }
-    return false;
-  }
-
-  /** Add the robots the camera sees now, and forget the ones not seen for a while. */
-  private void rememberRobots() {
-    double now = Timer.getFPGATimestamp();
-    seenRobots.removeIf(robot -> now - robot.time > ROBOT_MEMORY_SECONDS);
-    if (ReactivePathing.robotCamera == null || !reacting) {
-      return;
-    }
-    for (Sighting robot : ReactivePathing.robotCamera.getRobots()) {
-      Translation2d position = robot.getFieldPosition();
-      if (position == null) {
-        continue;
-      }
-      // The same robot seen again (about the same spot): replace the old one instead of adding
-      seenRobots.removeIf(
-          old -> old.color == robot.getColor() && old.position.getDistance(position) < 0.3);
-      seenRobots.add(new SeenRobot(position, robot.getColor(), now));
-    }
-  }
-
-  /** @return true if a robot of this color counts for a region set to this team */
-  static boolean teamCounts(Region.Team team, Sighting.Color robotColor) {
-    if (team == Region.Team.ANY) {
-      return true;
-    }
-    Sighting.Color ourColor = Sighting.Color.UNKNOWN;
-    if (DriverStation.getAlliance().isPresent()) {
-      boolean red = DriverStation.getAlliance().get() == DriverStation.Alliance.Red;
-      ourColor = red ? Sighting.Color.RED : Sighting.Color.BLUE;
-    }
-    if (ourColor == Sighting.Color.UNKNOWN || robotColor == Sighting.Color.UNKNOWN) {
-      return false; // can't tell, so it doesn't count
-    }
-    if (team == Region.Team.TEAMMATE) {
-      return robotColor == ourColor;
-    }
-    return robotColor != ourColor;
-  }
-
-  private boolean canPickUp() {
-    if (ReactivePathing.gamePieceCamera == null) {
-      return false;
-    }
-    // Already holding a piece: don't go get another
-    return ReactivePathing.hasGamePiece == null || !ReactivePathing.hasGamePiece.getAsBoolean();
-  }
-
-  /** @return the closest game piece inside the region's zone, or null if there is none */
-  private Translation2d findGamePiece(Region region) {
-    Translation2d robot = ReactivePathing.robotPose.get().getTranslation();
-
-    // The zone is drawn on the blue side, like paths
-    List<Translation2d> zone = new ArrayList<>();
-    for (Translation2d corner : region.pickupZone) {
-      zone.add(onField(corner));
+        return false;
     }
 
-    Translation2d best = null;
-    for (Sighting piece : ReactivePathing.gamePieceCamera.getGamePieces()) {
-      Translation2d at = piece.getFieldPosition();
-      if (at == null) {
-        continue;
-      }
-      boolean inZone;
-      if (zone.size() >= 3) {
-        inZone = PathTools.isInside(zone, at);
-      } else {
-        inZone = at.getDistance(robot) <= Region.NO_ZONE_PIECE_DISTANCE; // old regions with no zone
-      }
-      if (inZone && (best == null || at.getDistance(robot) < best.getDistance(robot))) {
-        best = at;
-      }
-    }
-    return best;
-  }
-
-  // ---------------------------------------------------------------- starting each step
-
-  /** Follow the path from a position along it to the end. */
-  private void startFollowing(double fromPos) {
-    PathPlannerPath rest = PathTools.restOfPath(path, fromPos);
-    if (rest == null) {
-      stopCurrent();
-      setStep(Step.FINISHED);
-      return;
-    }
-    lastPointIndex = firstPointAtOrAfter(fromPos);
-    startCommand(ReactivePathing.followPath(rest));
-    setStep(Step.FOLLOWING_PATH);
-  }
-
-  /** Drive to a game piece with the intake running. */
-  private void startPickup(Translation2d piece) {
-    // Face the piece with the side of the robot that has the intake
-    Pose2d robot = ReactivePathing.robotPose.get();
-    Rotation2d heading = piece.minus(robot.getTranslation()).getAngle();
-    if (ReactivePathing.intakeOnBack) {
-      heading = heading.plus(Rotation2d.k180deg);
-    }
-
-    // Drive to the piece (a real field position, so it isn't flipped), then hold still a moment
-    Command pickup =
-        Commands.sequence(
-            ReactivePathing.plainPathfindToPose(new Pose2d(piece, heading), path.getGlobalConstraints(), 0.0),
-            Commands.run(ReactivePathing::stopDriving).withTimeout(HOLD_STILL_SECONDS));
-    // Stop as soon as the piece is in, and never take too long
-    if (ReactivePathing.hasGamePiece != null) {
-      pickup = pickup.until(ReactivePathing.hasGamePiece);
-    }
-    pickup = pickup.withTimeout(MAX_PICKUP_SECONDS);
-
-    ReactivePathing.stopDriving(); // the pathfinder takes a moment to start: don't coast meanwhile
-    startCommand(pickup);
-    startIntake();
-    setStep(Step.PICKING_UP);
-  }
-
-  /**
-   * Drive back to the path where the region ends, facing the way the path faces there, then follow
-   * the rest of the path. It arrives stopped, so it doesn't swerve onto the path.
-   */
-  private void startGoingBack(Region region) {
-    int join = firstPointAtOrAfter(region.endPos);
-    boolean atTheEnd = join >= points.size() - 1;
-
-    Pose2d target;
-    if (atTheEnd) {
-      // The region ends at the end of the path: just go to the end
-      target = new Pose2d(points.get(points.size() - 1), path.getGoalEndState().rotation());
-      finishAfterGoingBack = true;
-    } else {
-      Translation2d joinPoint = points.get(join);
-      // Face the way the path goes there (backwards, if the path is driven in reverse)...
-      Rotation2d heading = points.get(join + 1).minus(joinPoint).getAngle();
-      if (path.isReversed()) {
-        heading = heading.plus(Rotation2d.k180deg);
-      }
-      // ...or, for swerve, the way the path says to face
-      if (ReactivePathing.robotConfig.isHolonomic) {
-        Rotation2d pathRotation = PathTools.rotationAt(path, region.endPos);
-        if (pathRotation != null) {
-          heading = pathRotation;
+    private void rememberRobots() {
+        double now = Timer.getFPGATimestamp();
+        List<SeenRobot> kept = new ArrayList<>();
+        for (SeenRobot old : seenRobots) {
+            if (now - old.time <= ROBOT_MEMORY_SECONDS) {
+                kept.add(old);
+            }
         }
-      }
-      target = new Pose2d(joinPoint, heading);
-      rejoinPos = pointPositions.get(join);
-      finishAfterGoingBack = false;
+        if (ReactivePathing.robotCamera != null && reacting) {
+            for (Sighting robot : ReactivePathing.robotCamera.getRobots()) {
+                Translation2d position = robot.getFieldPosition();
+                if (position == null) {
+                    continue;
+                }
+                List<SeenRobot> notThisOne = new ArrayList<>();
+                for (SeenRobot old : kept) {
+                    boolean sameRobot = old.color == robot.getColor() && old.position.getDistance(position) < 0.3;
+                    if (!sameRobot) {
+                        notThisOne.add(old);
+                    }
+                }
+                notThisOne.add(new SeenRobot(position, robot.getColor(), now));
+                kept = notThisOne;
+            }
+        }
+        seenRobots.clear();
+        seenRobots.addAll(kept);
     }
 
-    ReactivePathing.stopDriving(); // the pathfinder takes a moment to start: don't coast meanwhile
-    if (path.preventFlipping) {
-      // The path is already where it should be on the field: don't flip it on red
-      startCommand(ReactivePathing.plainPathfindToPose(target, path.getGlobalConstraints(), 0.0));
-    } else {
-      startCommand(ReactivePathing.plainPathfindToPoseFlipped(target, path.getGlobalConstraints()));
-    }
-    setStep(Step.GOING_BACK_TO_PATH);
-  }
-
-  /**
-   * Follow the region's divert path, from wherever the robot is.
-   *
-   * @return false if the region has no divert path
-   */
-  private boolean startDiverting(Region region) {
-    PathPlannerPath divert = region.divertPath;
-    if (divert == null) {
-      DriverStation.reportWarning(
-          "Reactive Pathing: a region on " + path.name + " is set to divert but has no divert path",
-          false);
-      return false;
-    }
-    ReactivePathing.stopDriving(); // the pathfinder takes a moment to start: don't coast meanwhile
-    startCommand(ReactivePathing.plainPathfindThenFollowPath(divert, divert.getGlobalConstraints()));
-    setStep(Step.DIVERTING);
-    return true;
-  }
-
-  // ---------------------------------------------------------------- the intake
-
-  /**
-   * Start the intake command for a pickup. It is never made part of this command (that would clash
-   * with autos that use the intake too). For each subsystem it needs:
-   *
-   * <ul>
-   *   <li>Free (or only running its default command): we schedule the intake command.
-   *   <li>Held by our own auto (an auto holds every subsystem its commands use): we run the intake
-   *       command by hand, like the steps.
-   *   <li>Held by some other command: we don't start the intake, so that command isn't cancelled.
-   * </ul>
-   */
-  private void startIntake() {
-    intake = null;
-    if (ReactivePathing.intakeCommand == null) {
-      return;
-    }
-    Command command = ReactivePathing.intakeCommand.get();
-    if (command == null) {
-      return;
-    }
-    CommandScheduler scheduler = CommandScheduler.getInstance();
-    if (scheduler.isComposed(command)) {
-      DriverStation.reportWarning(
-          "Reactive Pathing: can't start the intake. Give pickUpGamePieces(...) a method that makes"
-              + " a new command each time, such as intake::intakeCommand.",
-          false);
-      return;
+    static boolean teamCounts(Region.Team team, Sighting.Color robotColor) {
+        if (team == Region.Team.ANY) {
+            return true;
+        }
+        Sighting.Color ourColor = Sighting.Color.UNKNOWN;
+        if (DriverStation.getAlliance().isPresent()) {
+            boolean red = DriverStation.getAlliance().get() == DriverStation.Alliance.Red;
+            if (red) {
+                ourColor = Sighting.Color.RED;
+            } else {
+                ourColor = Sighting.Color.BLUE;
+            }
+        }
+        if (ourColor == Sighting.Color.UNKNOWN || robotColor == Sighting.Color.UNKNOWN) {
+            return false;
+        }
+        if (team == Region.Team.TEAMMATE) {
+            return robotColor == ourColor;
+        }
+        return robotColor != ourColor;
     }
 
-    Command ourAuto = null; // whatever is running this command (it holds the drivetrain)
-    if (ReactivePathing.driveSubsystems.length > 0) {
-      ourAuto = scheduler.requiring(ReactivePathing.driveSubsystems[0]);
-    }
-    boolean ourAutoHasIt = false;
-    for (Subsystem subsystem : command.getRequirements()) {
-      Command using = scheduler.requiring(subsystem);
-      if (using == null || using == subsystem.getDefaultCommand()) {
-        continue; // free
-      }
-      if (using == ourAuto) {
-        ourAutoHasIt = true;
-        continue;
-      }
-      DriverStation.reportWarning(
-          "Reactive Pathing: didn't start the intake, because " + using.getName() + " is using it",
-          false);
-      return;
+    private boolean canPickUp() {
+        if (ReactivePathing.gamePieceCamera == null) {
+            return false;
+        }
+        return ReactivePathing.hasGamePiece == null || !ReactivePathing.hasGamePiece.getAsBoolean();
     }
 
-    intake = command;
-    intakeRunByHand = ourAutoHasIt;
-    if (intakeRunByHand) {
-      intake.initialize();
-    } else {
-      scheduler.schedule(intake);
-    }
-  }
+    private Translation2d findGamePiece(Region region) {
+        Translation2d robot = ReactivePathing.robotPose.get().getTranslation();
 
-  /** Run the intake command for one loop, if we are running it by hand. */
-  private void runIntakeByHand() {
-    if (intake == null || !intakeRunByHand) {
-      return;
-    }
-    intake.execute();
-    if (intake.isFinished()) {
-      intake.end(false);
-      intake = null;
-    }
-  }
+        List<Translation2d> zone = new ArrayList<>();
+        for (Translation2d corner : region.pickupZone) {
+            zone.add(onField(corner));
+        }
 
-  /** Stop the intake command we started, if it is still running. */
-  private void stopIntake() {
-    if (intake == null) {
-      return;
+        Translation2d best = null;
+        for (Sighting piece : ReactivePathing.gamePieceCamera.getGamePieces()) {
+            Translation2d at = piece.getFieldPosition();
+            if (at == null) {
+                continue;
+            }
+            boolean inZone;
+            if (zone.size() >= 3) {
+                inZone = PathTools.isInside(zone, at);
+            } else {
+                inZone = at.getDistance(robot) <= Region.NO_ZONE_PIECE_DISTANCE;
+            }
+            if (inZone && (best == null || at.getDistance(robot) < best.getDistance(robot))) {
+                best = at;
+            }
+        }
+        return best;
     }
-    if (intakeRunByHand) {
-      intake.end(true);
-    } else {
-      CommandScheduler.getInstance().cancel(intake);
+
+    private void startFollowing(double fromPos) {
+        PathPlannerPath rest = PathTools.restOfPath(path, fromPos);
+        if (rest == null) {
+            stopCurrent();
+            setStep(Step.FINISHED);
+            return;
+        }
+        lastPointIndex = firstPointAtOrAfter(fromPos);
+        startCommand(ReactivePathing.followPath(rest));
+        setStep(Step.FOLLOWING_PATH);
     }
-    intake = null;
-  }
 
-  // ---------------------------------------------------------------- running a step's command
+    private void startPickup(Translation2d piece) {
+        Pose2d robot = ReactivePathing.robotPose.get();
+        Rotation2d heading = piece.minus(robot.getTranslation()).getAngle();
+        if (ReactivePathing.intakeOnBack) {
+            heading = heading.plus(Rotation2d.k180deg);
+        }
 
-  /** Start a step's command, ending the one before it. */
-  private void startCommand(Command command) {
-    stopCurrent();
-    current = command;
-    currentFinished = false;
-    current.initialize();
-  }
+        Command driveToPiece = ReactivePathing.plainPathfindToPose(new Pose2d(piece, heading), path.getGlobalConstraints(), 0.0);
+        Command holdStill = new ParallelRaceGroup(new RunCommand(() -> ReactivePathing.stopDriving()), new WaitCommand(HOLD_STILL_SECONDS));
+        Command driveThenHold = new SequentialCommandGroup(driveToPiece, holdStill);
+        Command pickup;
+        if (ReactivePathing.hasGamePiece != null) {
+            pickup = new ParallelRaceGroup(driveThenHold, new WaitUntilCommand(ReactivePathing.hasGamePiece), new WaitCommand(MAX_PICKUP_SECONDS));
+        } else {
+            pickup = new ParallelRaceGroup(driveThenHold, new WaitCommand(MAX_PICKUP_SECONDS));
+        }
 
-  /** Run the current command for one loop. */
-  private void runCurrent() {
-    if (current == null || currentFinished) {
-      return;
+        ReactivePathing.stopDriving();
+        startCommand(pickup);
+        startIntake();
+        setStep(Step.PICKING_UP);
     }
-    current.execute();
-    if (current.isFinished()) {
-      current.end(false);
-      currentFinished = true;
+
+    private void startGoingBack(Region region) {
+        int join = firstPointAtOrAfter(region.endPos);
+        boolean atTheEnd = join >= points.size() - 1;
+
+        Pose2d target;
+        if (atTheEnd) {
+            target = new Pose2d(points.get(points.size() - 1), path.getGoalEndState().rotation());
+            finishAfterGoingBack = true;
+        } else {
+            Translation2d joinPoint = points.get(join);
+            Rotation2d heading = points.get(join + 1).minus(joinPoint).getAngle();
+            if (path.isReversed()) {
+                heading = heading.plus(Rotation2d.k180deg);
+            }
+            if (ReactivePathing.robotConfig.isHolonomic) {
+                Rotation2d pathRotation = PathTools.rotationAt(path, region.endPos);
+                if (pathRotation != null) {
+                    heading = pathRotation;
+                }
+            }
+            target = new Pose2d(joinPoint, heading);
+            rejoinPos = pointPositions.get(join);
+            finishAfterGoingBack = false;
+        }
+
+        ReactivePathing.stopDriving();
+        if (path.preventFlipping) {
+            startCommand(ReactivePathing.plainPathfindToPose(target, path.getGlobalConstraints(), 0.0));
+        } else {
+            startCommand(ReactivePathing.plainPathfindToPoseFlipped(target, path.getGlobalConstraints()));
+        }
+        setStep(Step.GOING_BACK_TO_PATH);
     }
-  }
 
-  /** End the current command early, if it is still running. */
-  private void stopCurrent() {
-    if (current != null && !currentFinished) {
-      current.end(true);
-      ReactivePathing.stopDriving(); // PathPlanner's follower doesn't stop the robot when ended
+    private boolean startDiverting(Region region) {
+        PathPlannerPath divert = region.divertPath;
+        if (divert == null) {
+            DriverStation.reportWarning("Reactive Pathing: a region on " + path.name + " is set to divert but has no divert path", false);
+            return false;
+        }
+        ReactivePathing.stopDriving();
+        startCommand(ReactivePathing.plainPathfindThenFollowPath(divert, divert.getGlobalConstraints()));
+        setStep(Step.DIVERTING);
+        return true;
     }
-    currentFinished = true;
-  }
 
-  private void setStep(Step newStep) {
-    step = newStep;
-    SmartDashboard.putString("Reactive Pathing/Step", newStep.toString());
-  }
+    private void startIntake() {
+        intake = null;
+        if (ReactivePathing.intakeCommand == null) {
+            return;
+        }
+        Command command = ReactivePathing.intakeCommand.get();
+        if (command == null) {
+            return;
+        }
+        CommandScheduler scheduler = CommandScheduler.getInstance();
+        if (scheduler.isComposed(command)) {
+            DriverStation.reportWarning("Reactive Pathing: can't start the intake. Give pickUpGamePieces(...) a method that makes "
+                    + "a new command each time, such as intake::intakeCommand.", false);
+            return;
+        }
 
-  // ---------------------------------------------------------------- where the robot is
+        Command ourAuto = null;
+        if (ReactivePathing.driveSubsystems.length > 0) {
+            ourAuto = scheduler.requiring(ReactivePathing.driveSubsystems[0]);
+        }
+        boolean ourAutoHasIt = false;
+        for (Subsystem subsystem : command.getRequirements()) {
+            Command using = scheduler.requiring(subsystem);
+            if (using == null || using == subsystem.getDefaultCommand()) {
+                continue;
+            }
+            if (using == ourAuto) {
+                ourAutoHasIt = true;
+                continue;
+            }
+            DriverStation.reportWarning("Reactive Pathing: didn't start the intake, because " + using.getName() + " is using it", false);
+            return;
+        }
 
-  /**
-   * Where the robot is along the path (waypoint relative). It only looks a little ahead of where
-   * the robot was last time, and never goes backwards, so a path that comes back near itself
-   * doesn't confuse it.
-   */
-  private double currentPathPosition() {
-    Translation2d robot = ReactivePathing.robotPose.get().getTranslation();
-    double lastDistance = pointDistances.get(lastPointIndex);
-    double bestDistance = Double.POSITIVE_INFINITY;
-    for (int i = lastPointIndex; i < points.size(); i++) {
-      if (pointDistances.get(i) > lastDistance + SEARCH_AHEAD_METERS) {
-        break;
-      }
-      double distance = onField(points.get(i)).getDistance(robot);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        lastPointIndex = i;
-      }
+        intake = command;
+        intakeRunByHand = ourAutoHasIt;
+        if (intakeRunByHand) {
+            intake.initialize();
+        } else {
+            scheduler.schedule(intake);
+        }
     }
-    return pointPositions.get(lastPointIndex);
-  }
 
-  /** @return the index of the first path point at or after a position (or the last point) */
-  private int firstPointAtOrAfter(double pos) {
-    for (int i = 0; i < pointPositions.size(); i++) {
-      if (pointPositions.get(i) >= pos) {
-        return i;
-      }
+    private void runIntakeByHand() {
+        if (intake == null || !intakeRunByHand) {
+            return;
+        }
+        intake.execute();
+        if (intake.isFinished()) {
+            intake.end(false);
+            intake = null;
+        }
     }
-    return pointPositions.size() - 1;
-  }
 
-  /** A position drawn on the blue side, on the real field (flipped when we are red). */
-  private Translation2d onField(Translation2d bluePosition) {
-    if (ReactivePathing.shouldFlip.getAsBoolean() && !path.preventFlipping) {
-      return FlippingUtil.flipFieldPosition(bluePosition);
+    private void stopIntake() {
+        if (intake == null) {
+            return;
+        }
+        if (intakeRunByHand) {
+            intake.end(true);
+        } else {
+            CommandScheduler.getInstance().cancel(intake);
+        }
+        intake = null;
     }
-    return bluePosition;
-  }
+
+    private void startCommand(Command command) {
+        stopCurrent();
+        current = command;
+        currentFinished = false;
+        current.initialize();
+    }
+
+    private void runCurrent() {
+        if (current == null || currentFinished) {
+            return;
+        }
+        current.execute();
+        if (current.isFinished()) {
+            current.end(false);
+            currentFinished = true;
+        }
+    }
+
+    private void stopCurrent() {
+        if (current != null && !currentFinished) {
+            current.end(true);
+            ReactivePathing.stopDriving();
+        }
+        currentFinished = true;
+    }
+
+    private void setStep(Step newStep) {
+        step = newStep;
+        SmartDashboard.putString("Reactive Pathing/Step", newStep.toString());
+    }
+
+    private double currentPathPosition() {
+        Translation2d robot = ReactivePathing.robotPose.get().getTranslation();
+        double lastDistance = pointDistances.get(lastPointIndex);
+        double bestDistance = Double.POSITIVE_INFINITY;
+        for (int i = lastPointIndex; i < points.size(); i++) {
+            if (pointDistances.get(i) > lastDistance + SEARCH_AHEAD_METERS) {
+                break;
+            }
+            double distance = onField(points.get(i)).getDistance(robot);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                lastPointIndex = i;
+            }
+        }
+        return pointPositions.get(lastPointIndex);
+    }
+
+    private int firstPointAtOrAfter(double pos) {
+        for (int i = 0; i < pointPositions.size(); i++) {
+            if (pointPositions.get(i) >= pos) {
+                return i;
+            }
+        }
+        return pointPositions.size() - 1;
+    }
+
+    private Translation2d onField(Translation2d bluePosition) {
+        if (ReactivePathing.shouldFlip.getAsBoolean() && !path.preventFlipping) {
+            return FlippingUtil.flipFieldPosition(bluePosition);
+        }
+        return bluePosition;
+    }
 }

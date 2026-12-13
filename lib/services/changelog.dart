@@ -27,6 +27,9 @@ class Changelog {
       if (inSection) notes.add(line);
     }
     final text = notes.join('\n').trim();
-    return text.isEmpty ? null : text;
+    if (text.isEmpty) {
+      return null;
+    }
+    return text;
   }
 }

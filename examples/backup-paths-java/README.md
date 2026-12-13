@@ -45,6 +45,6 @@ The dashboard shows:
 3. Copy the camera fields and `configureRegions()` from `RobotContainer.java`, and call `configureRegions()` before `AutoBuilder.buildAutoChooser()`.
 4. Measure your cameras for `mountedAt(forward, left, height, tiltDown, facing)`, from the robot's center on the floor. Robot Detection's `tools/camera_check.py` helps.
 5. Set the class numbers your model uses: `redRobotClasses`, `blueRobotClasses` (or `robotClasses`) and `gamePieceClasses`.
-6. Put in your intake's command and beam break (or `null`), for example `ReactivePathing.pickUpGamePieces(pieceCamera, intake::intakeCommand, intake::hasPiece)`. Remove `intakeIsOnBack()` if your intake is on the front.
+6. Put in your intake's command and beam break (or `null`), for example `ReactivePathing.pickUpGamePieces(pieceCamera, () -> intake.intakeCommand(), () -> intake.hasPiece())`. Remove `intakeIsOnBack()` if your intake is on the front.
 
 Using a Limelight? Change `Camera.photonVision("...")` to `Camera.limelight("limelight-name")`. Nothing else changes.

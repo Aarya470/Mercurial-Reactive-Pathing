@@ -24,6 +24,7 @@ class _PPLibUpdateCardState extends State<PPLibUpdateCard>
   late Animation<Offset> _offsetAnimation;
   bool _visibile = false;
   String _message = '';
+  List<LibraryUpdate> _updates = [];
 
   @override
   void initState() {
@@ -38,24 +39,55 @@ class _PPLibUpdateCardState extends State<PPLibUpdateCard>
       curve: Curves.ease,
     ));
 
-    widget.updateChecker
-        .checkRobotLibrary(projectDir: widget.projectDir, fs: widget.fs)
-        .then((update) {
-      if (update == RobotLibraryUpdate.none || !mounted) {
-        return;
-      }
-      setState(() {
-        if (update == RobotLibraryUpdate.oldLibrary) {
-          _message =
-              'This project uses the 1.x robot library. Remove PathplannerLib-BackupPaths.json '
-              'and install Reactive Autonomous Pathing (see README).';
-        } else {
-          _message = 'Robot library update available!';
-        }
-        _visibile = true;
-        _updateController.forward();
-      });
+    _check();
+  }
+
+  Future<void> _check() async {
+    RobotLibraryUpdate oldLibrary = await widget.updateChecker
+        .checkRobotLibrary(projectDir: widget.projectDir, fs: widget.fs);
+    if (!mounted) {
+      return;
+    }
+    if (oldLibrary == RobotLibraryUpdate.oldLibrary) {
+      _show(
+          'This project uses the 1.x robot library. Remove PathplannerLib-BackupPaths.json '
+          'and install Reactive Autonomous Pathing (see README).');
+      return;
+    }
+
+    List<LibraryUpdate> updates = await widget.updateChecker
+        .findLibraryUpdates(projectDir: widget.projectDir, fs: widget.fs);
+    if (!mounted || updates.isEmpty) {
+      return;
+    }
+    _updates = updates;
+    _show(
+        'Robot library updates: ${updates.map((u) => '${u.name} ${u.currentVersion} → ${u.newVersion}').join(', ')}');
+  }
+
+  void _show(String message) {
+    setState(() {
+      _message = message;
+      _visibile = true;
+      _updateController.forward();
     });
+  }
+
+  Future<void> _install() async {
+    try {
+      await widget.updateChecker.installLibraryUpdates(_updates,
+          projectDir: widget.projectDir, fs: widget.fs);
+      setState(() {
+        _message =
+            'Updated. Build the robot code with internet to download them.';
+        _updates = [];
+      });
+    } catch (e) {
+      setState(() {
+        _message = 'Could not update the vendordeps folder: $e';
+        _updates = [];
+      });
+    }
   }
 
   @override
@@ -87,6 +119,17 @@ class _PPLibUpdateCardState extends State<PPLibUpdateCard>
                           TextStyle(fontSize: 18, color: colorScheme.onSurface),
                     ),
                   ),
+                  if (_updates.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colorScheme.primaryContainer,
+                        foregroundColor: colorScheme.onPrimaryContainer,
+                      ),
+                      onPressed: _install,
+                      child: const Text('Update'),
+                    ),
+                  ],
                   const SizedBox(width: 12),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(

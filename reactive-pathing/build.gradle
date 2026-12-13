@@ -27,7 +27,7 @@ repositories {
 
 def wpilibVersion = '2026.2.1'
 def pathplannerVersion = '2026.1.2'
-def robotDetectionVersion = '2.0.0'
+def robotDetectionVersion = '2.0.2'
 
 def wpilibJava = [
     "edu.wpi.first.wpilibj:wpilibj-java:$wpilibVersion",

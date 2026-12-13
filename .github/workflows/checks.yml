@@ -9,8 +9,6 @@ concurrency:
   group: checks-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  FLUTTER_VERSION: 3.35.7
 
 jobs:
   app:
@@ -18,6 +16,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
+
+      - name: Read the Flutter version (official PathPlanner's, kept up to date by upstream-sync)
+        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
 
       - uses: subosito/flutter-action@v2
         with:

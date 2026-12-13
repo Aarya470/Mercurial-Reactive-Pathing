@@ -62,7 +62,11 @@ class PickupZone {
       final num t = region.startPos;
       final Translation2d ahead =
           path.samplePath(t + 0.05) - path.samplePath(t);
-      dir = ahead.norm > 1e-6 ? ahead : const Translation2d(1, 0);
+      if (ahead.norm > 1e-6) {
+        dir = ahead;
+      } else {
+        dir = const Translation2d(1, 0);
+      }
     }
     final Translation2d u = dir / dir.norm;
     final Translation2d n = Translation2d(-u.y, u.x);

@@ -1,118 +1,149 @@
 import 'dart:math';
 
+import 'package:pathplanner/path/constraints_zone.dart';
+import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/obstacle_region.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/path/point_towards_zone.dart';
+import 'package:pathplanner/path/rotation_target.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
 /// The route a robot drives when it takes a region's pivot: the main path up to the end of the
-/// region, then the pivot path. Zones, rotation targets and event markers from both come along.
+/// region, then the pivot path.
 class PivotRoute {
-  /// The main path up to the exact end of the region, then the pivot path. The original curve is
-  /// split at the region's end, so the pivot leaves the original path exactly there.
   static PathPlannerPath build(PathPlannerPath main, ObstacleRegion region) {
-    final PathPlannerPath divert = region.divertPath!;
-    final int n = main.waypoints.length;
-    final int i = min(region.endPos.floor(), n - 2).clamp(0, n - 2);
-    final double t = (region.endPos - i).clamp(0.0, 1.0).toDouble();
+    PathPlannerPath divert = region.divertPath!;
+    int n = main.waypoints.length;
+    int i = min(region.endPos.floor(), n - 2).clamp(0, n - 2);
+    double t = (region.endPos - i).clamp(0.0, 1.0).toDouble();
 
-    final Waypoint a = main.waypoints[i];
-    final Waypoint b = main.waypoints[i + 1];
-    final Translation2d p0 = a.anchor;
-    final Translation2d p1 = a.nextControl ?? a.anchor;
-    final Translation2d p2 = b.prevControl ?? b.anchor;
-    final Translation2d p3 = b.anchor;
+    Waypoint a = main.waypoints[i];
+    Waypoint b = main.waypoints[i + 1];
+    Translation2d p0 = a.anchor;
+    Translation2d p1 = a.anchor;
+    if (a.nextControl != null) {
+      p1 = a.nextControl!;
+    }
+    Translation2d p2 = b.anchor;
+    if (b.prevControl != null) {
+      p2 = b.prevControl!;
+    }
+    Translation2d p3 = b.anchor;
 
-    // De Casteljau split of the segment at t. The left half is p0, q1, r1, split.
-    final Translation2d q1 = _lerp(p0, p1, t);
-    final Translation2d q2 = _lerp(p1, p2, t);
-    final Translation2d q3 = _lerp(p2, p3, t);
-    final Translation2d r1 = _lerp(q1, q2, t);
-    final Translation2d r2 = _lerp(q2, q3, t);
-    final Translation2d split = _lerp(r1, r2, t);
+    Translation2d q1 = _lerp(p0, p1, t);
+    Translation2d q2 = _lerp(p1, p2, t);
+    Translation2d q3 = _lerp(p2, p3, t);
+    Translation2d r1 = _lerp(q1, q2, t);
+    Translation2d r2 = _lerp(q2, q3, t);
+    Translation2d split = _lerp(r1, r2, t);
 
-    final List<Waypoint> route =
+    List<Waypoint> route =
         PathPlannerPath.cloneWaypoints(main.waypoints.sublist(0, i + 1));
     route.last.nextControl = q1;
-    final List<Waypoint> pivot =
-        PathPlannerPath.cloneWaypoints(divert.waypoints);
+    List<Waypoint> pivot = PathPlannerPath.cloneWaypoints(divert.waypoints);
     if (pivot.isNotEmpty) {
       pivot.first.anchor = split;
       pivot.first.prevControl = r1;
     }
 
-    final PathPlannerPath result = PathPlannerPath.defaultPath(
+    PathPlannerPath result = PathPlannerPath.defaultPath(
       pathDir: main.pathDir,
       fs: main.fs,
       name: '${main.name} pivot route',
     );
-    result.waypoints = [...route, ...pivot];
-    for (final w in result.waypoints) {
+    List<Waypoint> waypoints = [];
+    waypoints.addAll(route);
+    waypoints.addAll(pivot);
+    for (Waypoint w in waypoints) {
       w.prevControl ??= w.anchor;
       w.nextControl ??= w.anchor;
     }
+    result.waypoints = waypoints;
     result.globalConstraints = main.globalConstraints.clone();
     result.useDefaultConstraints = main.useDefaultConstraints;
     result.reversed = main.reversed;
     result.idealStartingState = main.idealStartingState;
     result.goalEndState = divert.goalEndState.clone();
 
-    // Main path positions before the split keep their place. The split segment is squeezed from
-    // [i, i + t] onto [i, i + 1]. Pivot path positions move up by i + 1.
-    final num splitPos = i + t;
-    num mainToRoute(num pos) {
-      if (pos <= i || t <= 0) return pos;
-      return i + (pos - i) / t;
+    num splitPos = i + t;
+    _RouteMath math = _RouteMath(i, t, splitPos);
+
+    List<ConstraintsZone> constraintZones = [];
+    for (ConstraintsZone zone in main.constraintZones) {
+      if (zone.minWaypointRelativePos < splitPos) {
+        ConstraintsZone copy = zone.clone();
+        copy.minWaypointRelativePos =
+            math.fromMain(zone.minWaypointRelativePos);
+        copy.maxWaypointRelativePos =
+            math.fromMain(min(zone.maxWaypointRelativePos, splitPos));
+        constraintZones.add(copy);
+      }
     }
+    for (ConstraintsZone zone in divert.constraintZones) {
+      ConstraintsZone copy = zone.clone();
+      copy.minWaypointRelativePos = math.fromPivot(zone.minWaypointRelativePos);
+      copy.maxWaypointRelativePos = math.fromPivot(zone.maxWaypointRelativePos);
+      constraintZones.add(copy);
+    }
+    result.constraintZones = constraintZones;
 
-    num pivotToRoute(num pos) => pos + i + 1;
+    List<PointTowardsZone> pointZones = [];
+    for (PointTowardsZone zone in main.pointTowardsZones) {
+      if (zone.minWaypointRelativePos < splitPos) {
+        PointTowardsZone copy = zone.clone();
+        copy.minWaypointRelativePos =
+            math.fromMain(zone.minWaypointRelativePos);
+        copy.maxWaypointRelativePos =
+            math.fromMain(min(zone.maxWaypointRelativePos, splitPos));
+        pointZones.add(copy);
+      }
+    }
+    for (PointTowardsZone zone in divert.pointTowardsZones) {
+      PointTowardsZone copy = zone.clone();
+      copy.minWaypointRelativePos = math.fromPivot(zone.minWaypointRelativePos);
+      copy.maxWaypointRelativePos = math.fromPivot(zone.maxWaypointRelativePos);
+      pointZones.add(copy);
+    }
+    result.pointTowardsZones = pointZones;
 
-    result.constraintZones = [
-      for (final z in main.constraintZones)
-        if (z.minWaypointRelativePos < splitPos)
-          z.clone()
-            ..minWaypointRelativePos = mainToRoute(z.minWaypointRelativePos)
-            ..maxWaypointRelativePos =
-                mainToRoute(min(z.maxWaypointRelativePos, splitPos)),
-      for (final z in divert.constraintZones)
-        z.clone()
-          ..minWaypointRelativePos = pivotToRoute(z.minWaypointRelativePos)
-          ..maxWaypointRelativePos = pivotToRoute(z.maxWaypointRelativePos),
-    ];
-    result.pointTowardsZones = [
-      for (final z in main.pointTowardsZones)
-        if (z.minWaypointRelativePos < splitPos)
-          z.clone()
-            ..minWaypointRelativePos = mainToRoute(z.minWaypointRelativePos)
-            ..maxWaypointRelativePos =
-                mainToRoute(min(z.maxWaypointRelativePos, splitPos)),
-      for (final z in divert.pointTowardsZones)
-        z.clone()
-          ..minWaypointRelativePos = pivotToRoute(z.minWaypointRelativePos)
-          ..maxWaypointRelativePos = pivotToRoute(z.maxWaypointRelativePos),
-    ];
-    result.rotationTargets = [
-      for (final r in main.rotationTargets)
-        if (r.waypointRelativePos < splitPos)
-          r.clone()..waypointRelativePos = mainToRoute(r.waypointRelativePos),
-      for (final r in divert.rotationTargets)
-        r.clone()..waypointRelativePos = pivotToRoute(r.waypointRelativePos),
-    ];
-    result.eventMarkers = [
-      for (final m in main.eventMarkers)
-        if (m.waypointRelativePos < splitPos)
-          m.clone()
-            ..waypointRelativePos = mainToRoute(m.waypointRelativePos)
-            ..endWaypointRelativePos = m.endWaypointRelativePos == null
-                ? null
-                : mainToRoute(min(m.endWaypointRelativePos!, splitPos)),
-      for (final m in divert.eventMarkers)
-        m.clone()
-          ..waypointRelativePos = pivotToRoute(m.waypointRelativePos)
-          ..endWaypointRelativePos = m.endWaypointRelativePos == null
-              ? null
-              : pivotToRoute(m.endWaypointRelativePos!),
-    ];
+    List<RotationTarget> rotations = [];
+    for (RotationTarget target in main.rotationTargets) {
+      if (target.waypointRelativePos < splitPos) {
+        RotationTarget copy = target.clone();
+        copy.waypointRelativePos = math.fromMain(target.waypointRelativePos);
+        rotations.add(copy);
+      }
+    }
+    for (RotationTarget target in divert.rotationTargets) {
+      RotationTarget copy = target.clone();
+      copy.waypointRelativePos = math.fromPivot(target.waypointRelativePos);
+      rotations.add(copy);
+    }
+    result.rotationTargets = rotations;
+
+    List<EventMarker> markers = [];
+    for (EventMarker marker in main.eventMarkers) {
+      if (marker.waypointRelativePos < splitPos) {
+        EventMarker copy = marker.clone();
+        copy.waypointRelativePos = math.fromMain(marker.waypointRelativePos);
+        if (marker.endWaypointRelativePos != null) {
+          copy.endWaypointRelativePos =
+              math.fromMain(min(marker.endWaypointRelativePos!, splitPos));
+        }
+        markers.add(copy);
+      }
+    }
+    for (EventMarker marker in divert.eventMarkers) {
+      EventMarker copy = marker.clone();
+      copy.waypointRelativePos = math.fromPivot(marker.waypointRelativePos);
+      if (marker.endWaypointRelativePos != null) {
+        copy.endWaypointRelativePos =
+            math.fromPivot(marker.endWaypointRelativePos!);
+      }
+      markers.add(copy);
+    }
+    result.eventMarkers = markers;
 
     result.generatePathPoints();
     return result;
@@ -120,5 +151,24 @@ class PivotRoute {
 
   static Translation2d _lerp(Translation2d a, Translation2d b, double t) {
     return Translation2d(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  }
+}
+
+class _RouteMath {
+  final int i;
+  final double t;
+  final num splitPos;
+
+  _RouteMath(this.i, this.t, this.splitPos);
+
+  num fromMain(num pos) {
+    if (pos <= i || t <= 0) {
+      return pos;
+    }
+    return i + (pos - i) / t;
+  }
+
+  num fromPivot(num pos) {
+    return pos + i + 1;
   }
 }

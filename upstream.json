@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/mjansen4857/pathplanner.git",
+  "version": "v2026.1.2",
+  "keepOurs": [
+    ".github/",
+    "README.md",
+    "examples/cpp/",
+    "examples/java/",
+    "pathplannerlib/",
+    "pathplannerlib-python/"
+  ]
+}

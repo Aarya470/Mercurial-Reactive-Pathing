@@ -45,20 +45,23 @@ class WhatsNewDialog extends StatelessWidget {
   }
 
   Widget _buildLine(String line) {
-    final bool bullet = line.startsWith('- ');
-    final String text =
-        (bullet ? line.substring(2) : line).replaceAll('**', '');
+    String text = line.replaceAll('**', '');
+    if (!line.startsWith('- ')) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text),
+      );
+    }
+    text = line.substring(2).replaceAll('**', '');
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: bullet
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('•  '),
-                Expanded(child: Text(text)),
-              ],
-            )
-          : Text(text),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('•  '),
+          Expanded(child: Text(text)),
+        ],
+      ),
     );
   }
 }

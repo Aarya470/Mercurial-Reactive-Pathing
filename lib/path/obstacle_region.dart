@@ -105,15 +105,26 @@ class ObstacleRegion {
       : startPos = json['startPos'] ?? 0,
         endPos = json['endPos'] ?? 0,
         obstacleTeam = ObstacleTeam.fromName(json['obstacleTeam']),
-        blockTimeoutSec = json['blockTimeoutSec'] == null
-            ? null
-            : (json['blockTimeoutSec'] as num).toDouble(),
+        blockTimeoutSec = _secondsFromJson(json['blockTimeoutSec']),
         action = RegionAction.fromName(json['action']),
-        divertPath = json['divertPath'] == null
-            ? null
-            : _nestedPath(json['divertPath'], pathsDir, fs),
+        divertPath = _divertFromJson(json['divertPath'], pathsDir, fs),
         trigger = RegionTrigger.fromName(json['trigger']),
         pickupZone = _zoneFromJson(json['pickupZone']);
+
+  static double? _secondsFromJson(dynamic value) {
+    if (value == null) {
+      return null;
+    }
+    return (value as num).toDouble();
+  }
+
+  static PathPlannerPath? _divertFromJson(
+      dynamic value, String pathsDir, FileSystem fs) {
+    if (value == null) {
+      return null;
+    }
+    return _nestedPath(value, pathsDir, fs);
+  }
 
   static List<Translation2d>? _zoneFromJson(dynamic value) {
     if (value is! List || value.length < 3) return null;
@@ -132,7 +143,7 @@ class ObstacleRegion {
       action: action,
       divertPath: _copyDivertPath(),
       trigger: trigger,
-      pickupZone: pickupZone == null ? null : List.of(pickupZone!),
+      pickupZone: _copyZone(),
     );
   }
 
@@ -142,6 +153,13 @@ class ObstacleRegion {
         json['name'] ?? 'Diverge Path', pathsDir, fs);
     path.isNested = true;
     return path;
+  }
+
+  List<Translation2d>? _copyZone() {
+    if (pickupZone == null) {
+      return null;
+    }
+    return List.of(pickupZone!);
   }
 
   PathPlannerPath? _copyDivertPath() {
@@ -178,12 +196,12 @@ class ObstacleRegion {
       listEquals(other.pickupZone, pickupZone);
 
   @override
-  int get hashCode => Object.hash(
-      startPos,
-      endPos,
-      obstacleTeam,
-      blockTimeoutSec,
-      action,
-      trigger,
-      pickupZone == null ? null : Object.hashAll(pickupZone!));
+  int get hashCode {
+    int zoneHash = 0;
+    if (pickupZone != null) {
+      zoneHash = Object.hashAll(pickupZone!);
+    }
+    return Object.hash(startPos, endPos, obstacleTeam, blockTimeoutSec, action,
+        trigger, zoneHash);
+  }
 }

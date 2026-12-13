@@ -82,13 +82,17 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     final clamped = [
       for (final c in zone) PickupZone.clampCorner(widget.path, region, c)
     ];
-    // Clamping corners one by one can fold the zone or leave part of the region outside it.
-    // Then start over with a zone around the new range.
-    final covers = PickupZone.regionPoints(widget.path, region)
-        .every((p) => PickupZone.contains(clamped, p));
-    region.pickupZone = PickupZone.isSimple(clamped) && covers
-        ? clamped
-        : _defaultZone(region);
+    bool covers = true;
+    for (Translation2d point in PickupZone.regionPoints(widget.path, region)) {
+      if (!PickupZone.contains(clamped, point)) {
+        covers = false;
+      }
+    }
+    if (PickupZone.isSimple(clamped) && covers) {
+      region.pickupZone = clamped;
+    } else {
+      region.pickupZone = _defaultZone(region);
+    }
   }
 
   /// The regions before the range slider started moving, for undo
@@ -168,6 +172,14 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
 
   Widget _buildRegionCard(int index) {
     final region = regions[index];
+    String continueLabel = 'Continue path';
+    if (region.trigger == RegionTrigger.gamePiece) {
+      continueLabel = 'Rejoin path';
+    }
+    String divertLabel = 'Edit diverge path';
+    if (region.divertPath == null) {
+      divertLabel = 'Draw diverge path';
+    }
 
     return TreeCardNode(
       controller: _controllers[index],
@@ -204,8 +216,8 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
           },
           onChangeEnd: (_) {
             _fitZoneToRange(region);
-            final before = _rangeBefore ??
-                PathPlannerPath.cloneObstacleRegions(regions);
+            final before =
+                _rangeBefore ?? PathPlannerPath.cloneObstacleRegions(regions);
             final after = PathPlannerPath.cloneObstacleRegions(regions);
             _rangeBefore = null;
             widget.undoStack.add(Change(
@@ -262,8 +274,8 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
               icon: const Icon(Icons.center_focus_strong_rounded, size: 18),
               label: const Text('Reset zone around this region'),
               onPressed: () {
-                _edit(() => regions[index].pickupZone =
-                    _defaultZone(regions[index]));
+                _edit(() =>
+                    regions[index].pickupZone = _defaultZone(regions[index]));
                 widget.onRegionSelected?.call(index);
               },
             ),
@@ -297,8 +309,11 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
             precision: 2,
             onSubmitted: (value) {
               _edit(() {
-                regions[index].blockTimeoutSec =
-                    (value == null || value <= 0) ? null : value.toDouble();
+                if (value == null || value <= 0) {
+                  regions[index].blockTimeoutSec = null;
+                } else {
+                  regions[index].blockTimeoutSec = value.toDouble();
+                }
               });
             },
           ),
@@ -309,10 +324,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
         SegmentedButton<RegionAction>(
           segments: [
             ButtonSegment(
-                value: RegionAction.continuePath,
-                label: Text(region.trigger == RegionTrigger.gamePiece
-                    ? 'Rejoin path'
-                    : 'Continue path')),
+                value: RegionAction.continuePath, label: Text(continueLabel)),
             const ButtonSegment(
                 value: RegionAction.divert, label: Text('Divert')),
           ],
@@ -325,9 +337,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
           const SizedBox(height: 8),
           OutlinedButton.icon(
             icon: const Icon(Icons.edit_road_rounded, size: 18),
-            label: Text(region.divertPath == null
-                ? 'Draw diverge path'
-                : 'Edit diverge path'),
+            label: Text(divertLabel),
             onPressed: () => widget.onEditDivert?.call(index),
           ),
         ],

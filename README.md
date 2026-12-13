@@ -54,9 +54,9 @@ Where you call `AutoBuilder.configure(...)`, call `ReactivePathing.configure(...
 import com.mercury1089.reactivepathing.ReactivePathing;
 
 ReactivePathing.configure(
-    this::getPose,
-    this::resetPose,
-    this::getSpeeds,
+    () -> getPose(),
+    (pose) -> resetPose(pose),
+    () -> getSpeeds(),
     (speeds, feedforwards) -> driveRobotRelative(speeds),
     new PPHolonomicDriveController(new PIDConstants(5, 0, 0), new PIDConstants(5, 0, 0)),
     config,
@@ -85,8 +85,8 @@ Camera intakeCamera = Camera.limelight("limelight-intake")
 ReactivePathing.watchForRobots(frontCamera);
 ReactivePathing.pickUpGamePieces(
     intakeCamera,
-    intake::intakeCommand,   // the command that runs your intake
-    intake::hasPiece);       // your beam break, or null
+    () -> intake.intakeCommand(),   // the command that runs your intake
+    () -> intake.hasPiece());       // your beam break, or null
 ReactivePathing.intakeIsOnBack();   // only if it is
 
 // Optional: a dashboard switch to turn reacting off (checked when each path starts)
@@ -106,10 +106,10 @@ The driver holds a button and the robot does one job on its own, reacting to the
 
 ```java
 // Give it the sticks your drive command uses
-ReactivePathing.stopWhenDriverMoves(driver::getLeftX, driver::getLeftY, driver::getRightX);
+ReactivePathing.stopWhenDriverMoves(() -> driver.getLeftX(), () -> driver.getLeftY(), () -> driver.getRightX());
 
 // Only in teleop: in auto, a button press would interrupt your auto
-Trigger teleop = new Trigger(DriverStation::isTeleop);
+Trigger teleop = new Trigger(() -> DriverStation.isTeleop());
 
 // Drive to the scoring spot, around robots the camera sees
 driver.a().and(teleop).whileTrue(ReactivePathing.pathfindToPoseFlipped(SCORE_POSE, constraints));
@@ -119,7 +119,7 @@ driver.b().and(teleop).whileTrue(ReactivePathing.pathfindThenFollowPath("Score",
 driver.x().and(teleop).whileTrue(ReactivePathing.pickUpClosestGamePiece(2.0));
 ```
 
-With joysticks instead of a gamepad, give it the joystick axes, such as `leftJoystick::getX, leftJoystick::getY, rightJoystick::getX`.
+With joysticks instead of a gamepad, give it the joystick axes, such as `() -> leftJoystick.getX(), () -> leftJoystick.getY(), () -> rightJoystick.getX()`.
 
 How it behaves:
 
@@ -229,6 +229,25 @@ This repo's CI builds Robot Detection from that tag, so the tag must exist befor
 `cd reactive-pathing` then `./gradlew build`. The tests run a simulated robot with WPILib's native libraries, which Gradle downloads for Linux, Windows or macOS automatically.
 
 Before a new Robot Detection version is on GitHub Pages, build it into your computer's Maven folder first: in the FRC-Robot-Vision repo, run `./gradlew publishToMavenLocal -PreleaseVersion=2.0.0`.
+
+## Staying up to date with official PathPlanner (automatic)
+
+The **Follow official PathPlanner** workflow (`.github/workflows/upstream-sync.yml`) checks for a new official PathPlanner release every morning. When there is one:
+
+1. It brings official PathPlanner's changes into this fork as one commit (`tools/upstream_sync.py`). Where both sides changed the same file, it merges them. It skips what this fork removed or replaces on purpose: the official robot libraries and examples, the official workflows and the README (the `keepOurs` list in `upstream.json`).
+2. It moves the versions that follow official PathPlanner: PathplannerLib (robot library and example), and the Flutter version the app is built with (`.flutter-version`). In a new FRC year it also moves WPILib, GradleRIO, PhotonLib, Robot Detection and every FRC year. It waits until all of those (and PathplannerLib itself) are released, trying again each day.
+3. It runs the app's analyze, tests and Linux build, the robot library's tests, and builds the example robot project with the new version.
+4. If everything passes, it adds a changelog entry, pushes to `main`, tags the next version and starts the **Release** workflow. Teams get the update like any other release.
+
+If it can't finish (a conflict with this fork's changes, or a failing check), it pushes its work to an `upstream-sync/<official tag>` branch and opens an issue that lists the problem and the commands to finish by hand. Nothing is released. While that branch exists, the daily run leaves it alone; delete the branch after finishing.
+
+`upstream.json` records which official version this fork has. To run it now, or to update to a specific official version, use **Actions > Follow official PathPlanner > Run workflow**. Turn off **Publish a release** to only get a branch to look at.
+
+Robot Detection does the same for WPILib and PhotonLib (its **Follow WPILib and PhotonLib** workflow), and publishes its new-year release on its own, which this one then waits for.
+
+### In the app
+
+When you open a robot project, the app checks its PathplannerLib, Robot Detection, Reactive Autonomous Pathing and PhotonLib against their newest releases for the same FRC year. If any is newer, a card lists them with an **Update** button, which writes the new vendordep files into the project. Build the robot code with internet to download them. Moving a project to a new FRC year is left to WPILib's tools, because it also needs a new WPILib.
 
 ## License and credit
 
