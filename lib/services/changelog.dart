@@ -1,10 +1,10 @@
 import 'package:flutter/services.dart';
 
-/// Reads the release notes in CHANGELOG.md, which is bundled with the app.
+// Reads CHANGELOG.md (it's packed into the app) for the "What's new" popup.
 class Changelog {
   static const String assetPath = 'CHANGELOG.md';
 
-  /// Load the bundled changelog text, or an empty string if it is missing.
+  // the whole file, or '' if it's missing
   static Future<String> load(AssetBundle bundle) async {
     try {
       return await bundle.loadString(assetPath);
@@ -13,7 +13,7 @@ class Changelog {
     }
   }
 
-  /// The notes under "## [version]", without the heading. Null if there are none.
+  // just the lines under "## <version>", up to the next "## " heading. null if there aren't any
   static String? notesFor(String changelog, String version) {
     final lines = changelog.replaceAll('\r\n', '\n').split('\n');
     final List<String> notes = [];

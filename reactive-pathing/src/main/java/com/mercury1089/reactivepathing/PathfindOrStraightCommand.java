@@ -12,28 +12,22 @@ import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import java.util.List;
 
-/**
- * Pathfind to a pose, like PathPlanner, with two backups so a button never leaves the robot sitting
- * still:
- *
- * <ul>
- *   <li>Closer than {@link #STRAIGHT_DISTANCE}, PathPlanner's pathfinding ends at once without
- *       moving. Instead, drive a short straight path there.
- *   <li>Next to the field walls, PathPlanner's pathfinder sometimes finds no route at all, and
- *       then waits forever. If the robot hasn't started moving after {@link #STUCK_SECONDS}, drive
- *       a straight path there instead. (A straight path doesn't go around anything.)
- * </ul>
- */
+/** Pathfind to a spot, but fall back to a straight line so the robot never just sits there. */
+// PathPlanner's pathfinding has 2 problems we work around:
+//   1. if you're really close to the spot, it ends right away without moving
+//   2. right next to the walls it sometimes finds no route and waits forever
+// so: really close -> drive a short straight path. haven't moved after 1 second -> drive straight.
+// (a straight path doesn't dodge anything, but it's better than doing nothing)
 class PathfindOrStraightCommand extends Command {
-    static final double STRAIGHT_DISTANCE = 0.5;
-    static final double STUCK_SECONDS = 1.0;
+    static final double STRAIGHT_DISTANCE = 0.5; // closer than this, just go straight
+    static final double STUCK_SECONDS = 1.0; // haven't moved after this long? go straight
     static final double NOT_MOVED_DISTANCE = 0.02;
-    static final double ARRIVED_DISTANCE = 0.02;
+    static final double ARRIVED_DISTANCE = 0.02; // already basically there, do nothing
 
     private final Pose2d goal;
     private final PathConstraints constraints;
     private final double endSpeed;
-    private Command current;
+    private Command current; // the pathfind or the straight path
     private boolean straight;
     private Translation2d startPosition;
     private double startTime;
@@ -87,6 +81,7 @@ class PathfindOrStraightCommand extends Command {
         }
     }
 
+    // drive a straight path from here to the goal
     private void startStraight() {
         straight = true;
         Translation2d from = here();
@@ -107,6 +102,7 @@ class PathfindOrStraightCommand extends Command {
         return ReactivePathing.robotPose.get().getTranslation();
     }
 
+    // lets other files (and tests) know which one we ended up doing
     boolean isDrivingStraight() {
         return straight;
     }

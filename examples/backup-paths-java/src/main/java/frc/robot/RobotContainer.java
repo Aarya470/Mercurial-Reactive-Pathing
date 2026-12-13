@@ -28,6 +28,7 @@ import frc.robot.Constants.SWERVE;
 import frc.robot.Constants.TELEOP;
 import frc.robot.subsystems.SwerveSubsystem;
 
+// sets up the cameras, the reacting, the buttons and the auto chooser
 public class RobotContainer {
     private SwerveSubsystem swerve;
     private CommandXboxController driver;
@@ -39,6 +40,8 @@ public class RobotContainer {
         swerve = new SwerveSubsystem();
         driver = new CommandXboxController(0);
 
+        // two cameras. mountedAt = (forward, left, up) in meters from the middle of the robot,
+        // then tilt up and turn, in degrees. both of these face backwards (180)
         robotCamera = Camera.photonVision(CAMERAS.ROBOT_CAMERA_NAME)
                 .mountedAt(-0.41, 0.0, 0.13, 0, 180)
                 .redRobotClasses(CAMERAS.RED_ROBOT_CLASS)
@@ -48,6 +51,7 @@ public class RobotContainer {
                 .mountedAt(-0.36, 0.0, 0.30, 20, 180)
                 .gamePieceClasses(CAMERAS.GAME_PIECE_CLASS);
 
+        // commands the paths and autos call by name (they have to be set up BEFORE building autos)
         NamedCommands.registerCommand("marker1", new PrintCommand("Passed marker 1"));
         NamedCommands.registerCommand("marker2", new PrintCommand("Passed marker 2"));
         NamedCommands.registerCommand("print hello", new PrintCommand("hello"));
@@ -56,26 +60,32 @@ public class RobotContainer {
         configureRegions();
         configureBindings();
 
+        // the normal PathPlanner auto chooser. it already reacts because of ReactivePathing.configure
         autoChooser = AutoBuilder.buildAutoChooser();
         SmartDashboard.putData("Auto Mode", autoChooser);
     }
 
+    // turns on everything the regions need
     private void configureRegions() {
         if (AUTO.FOLLOW_BY_PROGRESS) {
             ReactivePathing.followByProgress();
         }
-        ReactivePathing.watchForRobots(robotCamera);
+        ReactivePathing.watchForRobots(robotCamera); // for "robot in the way" regions
 
+        // a dashboard checkbox to turn reacting off if the cameras act up at an event
         SmartDashboard.putBoolean("React to cameras", true);
         ReactivePathing.reactOnlyWhen(() -> SmartDashboard.getBoolean("React to cameras", true));
 
+        // for "game piece" regions. null = we don't have a beam break in this example
         ReactivePathing.intakeIsOnBack();
         ReactivePathing.pickUpGamePieces(pieceCamera, () -> intakeCommand(), null);
     }
 
+    // buttons for teleop
     private void configureBindings() {
         swerve.setDefaultCommand(new RunCommand(() -> driveWithSticks(), swerve));
 
+        // moving a stick cancels any of the automatic buttons below
         ReactivePathing.stopWhenDriverMoves(() -> driver.getLeftX(), () -> driver.getLeftY(), () -> driver.getRightX());
 
         PathConstraints teleopConstraints = new PathConstraints(TELEOP.MAX_SPEED, TELEOP.MAX_ACCELERATION,
@@ -83,12 +93,15 @@ public class RobotContainer {
         Pose2d scoringSpot = new Pose2d(2.15, 3.0, Rotation2d.fromDegrees(180));
         Trigger teleop = new Trigger(() -> DriverStation.isTeleop());
 
+        // hold A: drive to the scoring spot around robots. B: drive the "Score" path. X: grab the closest piece
         driver.a().and(teleop).whileTrue(ReactivePathing.pathfindToPoseFlipped(scoringSpot, teleopConstraints));
         driver.b().and(teleop).whileTrue(ReactivePathing.pathfindThenFollowPath("Score", teleopConstraints));
         driver.x().and(teleop).whileTrue(ReactivePathing.pickUpClosestGamePiece(TELEOP.PICKUP_SPEED));
 
+        // just a demo of the camera's trigger
         robotCamera.robotNearby(TELEOP.ROBOT_NEARBY_METERS).onTrue(new PrintCommand("Robot nearby"));
 
+        // dashboard buttons for testing in sim
         SmartDashboard.putData("Robot Camera", robotCamera);
         SmartDashboard.putData("Piece Camera", pieceCamera);
         SmartDashboard.putData("Example Auto", new PathPlannerAuto("Example Auto"));
@@ -96,6 +109,7 @@ public class RobotContainer {
         SmartDashboard.putData("Pathfind to Scoring Pos", ReactivePathing.pathfindToPose(scoringSpot, teleopConstraints));
     }
 
+    // normal field-relative driving. on red the field is flipped, so flip the sticks too
     private void driveWithSticks() {
         double flip = 1.0;
         if (DriverStation.getAlliance().isPresent() && DriverStation.getAlliance().get() == Alliance.Red) {
@@ -107,6 +121,7 @@ public class RobotContainer {
         swerve.driveFieldRelative(new ChassisSpeeds(xSpeed, ySpeed, turnSpeed));
     }
 
+    // pretend intake (a real robot would return its intake subsystem's command here)
     private Command intakeCommand() {
         return new SequentialCommandGroup(new PrintCommand("Intake running"), new RunCommand(() -> {}));
     }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Shows the release notes for one version of the app.
+// The "What's new in vX" popup after an update. Shows the changelog lines as bullets.
 class WhatsNewDialog extends StatelessWidget {
   final String version;
   final String? notes;
@@ -44,6 +44,7 @@ class WhatsNewDialog extends StatelessWidget {
     );
   }
 
+  // "- something" lines become bullets, other lines stay plain. ** (bold markers) get removed
   Widget _buildLine(String line) {
     String text = line.replaceAll('**', '');
     if (!line.startsWith('- ')) {

@@ -4,25 +4,22 @@ import 'package:pathplanner/path/obstacle_region.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
-/// Pickup zone shape rules for game piece regions: the default zone that surrounds a region, and
-/// how far a zone corner may be dragged away from it.
+// The orange pickup zone on game piece regions.
+// This file makes the starting box around a region, and stops corners from getting dragged too far.
 class PickupZone {
-  /// Space added past each end of the region, in meters
-  static const double endPadding = 0.4;
+  static const double endPadding =
+      0.4; // extra room past each end of the region (m)
+  static const double sidePadding = 0.6; // extra room on each side (m)
 
-  /// Space added on each side of the region, in meters
-  static const double sidePadding = 0.6;
-
-  /// Smallest and largest distance a corner may be from the region, in meters
+  // how far a corner can be dragged from the region: 75% of the region's length,
+  // but never less than 1 m or more than 4 m
   static const double minReach = 1.0;
   static const double maxReach = 4.0;
-
-  /// How far a corner may be from the region, as a share of the region's length
   static const double reachPerMeter = 0.75;
 
-  static const double _step = 0.05;
+  static const double _step = 0.05; // how finely we sample the path
 
-  /// Points along the part of the path the region covers
+  // a bunch of points along the part of the path the region covers
   static List<Translation2d> regionPoints(
       PathPlannerPath path, ObstacleRegion region) {
     final num start = region.startPos;
@@ -35,7 +32,7 @@ class PickupZone {
     return points;
   }
 
-  /// Length of the part of the path the region covers, in meters
+  // how long that part of the path is, in meters
   static double regionLength(PathPlannerPath path, ObstacleRegion region) {
     final points = regionPoints(path, region);
     double length = 0;
@@ -45,20 +42,22 @@ class PickupZone {
     return length;
   }
 
-  /// How far a zone corner may be from the closest point of the region
+  // how far a corner is allowed to be from the region
   static double reach(PathPlannerPath path, ObstacleRegion region) {
     return (regionLength(path, region) * reachPerMeter)
         .clamp(minReach, maxReach)
         .toDouble();
   }
 
-  /// A rectangle lined up with the region that surrounds the whole region
+  // the starting zone: a box lined up with the region that covers all of it, plus padding
   static List<Translation2d> defaultZone(
       PathPlannerPath path, ObstacleRegion region) {
     final points = regionPoints(path, region);
+
+    // which way the region points
     Translation2d dir = points.last - points.first;
     if (dir.norm < 0.05) {
-      // A region with no length: use the path direction there, or an upright square
+      // the region has basically no length, so use the path's direction there (or just straight)
       final num t = region.startPos;
       final Translation2d ahead =
           path.samplePath(t + 0.05) - path.samplePath(t);
@@ -68,60 +67,67 @@ class PickupZone {
         dir = const Translation2d(1, 0);
       }
     }
-    final Translation2d u = dir / dir.norm;
-    final Translation2d n = Translation2d(-u.y, u.x);
+    final Translation2d along = dir / dir.norm; // 1 m along the region
+    final Translation2d across =
+        Translation2d(-along.y, along.x); // 1 m sideways
 
-    double minA = double.infinity, maxA = -double.infinity;
-    double minB = double.infinity, maxB = -double.infinity;
+    // measure how far the region goes along and across, then add padding
+    double alongMin = double.infinity, alongMax = -double.infinity;
+    double acrossMin = double.infinity, acrossMax = -double.infinity;
     for (final p in points) {
-      final double a = (p.x * u.x + p.y * u.y).toDouble();
-      final double b = (p.x * n.x + p.y * n.y).toDouble();
-      minA = min(minA, a);
-      maxA = max(maxA, a);
-      minB = min(minB, b);
-      maxB = max(maxB, b);
+      final double a = (p.x * along.x + p.y * along.y).toDouble();
+      final double b = (p.x * across.x + p.y * across.y).toDouble();
+      alongMin = min(alongMin, a);
+      alongMax = max(alongMax, a);
+      acrossMin = min(acrossMin, b);
+      acrossMax = max(acrossMax, b);
     }
-    minA -= endPadding;
-    maxA += endPadding;
-    minB -= sidePadding;
-    maxB += sidePadding;
+    alongMin -= endPadding;
+    alongMax += endPadding;
+    acrossMin -= sidePadding;
+    acrossMax += sidePadding;
 
-    Translation2d corner(double a, double b) => u * a + n * b;
-    // On a curvy region the box's corners can be farther out than a corner may be dragged, so
-    // pull them in to the same limit
+    Translation2d corner(double a, double b) => along * a + across * b;
+    // on a curvy region the box corners can end up too far out, so pull them in
     return [
       for (final c in [
-        corner(minA, minB),
-        corner(maxA, minB),
-        corner(maxA, maxB),
-        corner(minA, maxB),
+        corner(alongMin, acrossMin),
+        corner(alongMax, acrossMin),
+        corner(alongMax, acrossMax),
+        corner(alongMin, acrossMax),
       ])
         clampCorner(path, region, c),
     ];
   }
 
-  /// True if the point is inside the zone
+  // is the point inside the zone? (shoot a line to the right, count edge crossings: odd = inside)
   static bool contains(List<Translation2d> zone, Translation2d p) {
     bool inside = false;
-    for (int i = 0, j = zone.length - 1; i < zone.length; j = i++) {
-      final a = zone[i], b = zone[j];
-      if ((a.y > p.y) != (b.y > p.y) &&
-          p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
-        inside = !inside;
+    int j = zone.length - 1;
+    for (int i = 0; i < zone.length; i++) {
+      final a = zone[i];
+      final b = zone[j];
+      final bool crossesOurHeight = (a.y > p.y) != (b.y > p.y);
+      if (crossesOurHeight) {
+        final num edgeX = (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x;
+        if (p.x < edgeX) {
+          inside = !inside;
+        }
       }
+      j = i;
     }
     return inside;
   }
 
-  /// True if no two edges of the zone cross. A crossed zone has no clear inside.
+  // false if two edges of the zone cross each other (a bowtie shape has no clear inside)
   static bool isSimple(List<Translation2d> zone) {
     final int n = zone.length;
     if (n < 4) return true;
     for (int i = 0; i < n; i++) {
       for (int j = i + 1; j < n; j++) {
-        // Edges that share a corner always touch
+        // edges next to each other share a corner, so they always touch. skip those
         if (j == i + 1 || (i == 0 && j == n - 1)) continue;
-        if (_segmentsCross(
+        if (_linesCross(
             zone[i], zone[(i + 1) % n], zone[j], zone[(j + 1) % n])) {
           return false;
         }
@@ -130,28 +136,30 @@ class PickupZone {
     return true;
   }
 
-  static bool _segmentsCross(
+  // do the lines a-b and c-d cross? (each line's ends have to be on opposite sides of the other)
+  static bool _linesCross(
       Translation2d a, Translation2d b, Translation2d c, Translation2d d) {
-    num cross(Translation2d o, Translation2d p, Translation2d q) =>
+    num side(Translation2d o, Translation2d p, Translation2d q) =>
         (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-    final num d1 = cross(c, d, a);
-    final num d2 = cross(c, d, b);
-    final num d3 = cross(a, b, c);
-    final num d4 = cross(a, b, d);
+    final num d1 = side(c, d, a);
+    final num d2 = side(c, d, b);
+    final num d3 = side(a, b, c);
+    final num d4 = side(a, b, d);
     return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
         ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
   }
 
-  /// Keep a dragged corner within reach of the region
+  // if a dragged corner is too far from the region, pull it back in to the limit
   static Translation2d clampCorner(
       PathPlannerPath path, ObstacleRegion region, Translation2d corner) {
     final points = regionPoints(path, region);
     Translation2d closest = points.first;
     num best = double.infinity;
     for (int i = 0; i < points.length; i++) {
-      final Translation2d q = i + 1 < points.length
-          ? _closestOnSegment(points[i], points[i + 1], corner)
-          : points[i];
+      Translation2d q = points[i];
+      if (i + 1 < points.length) {
+        q = _closestOnLine(points[i], points[i + 1], corner);
+      }
       final num d = q.getDistance(corner);
       if (d < best) {
         best = d;
@@ -163,13 +171,14 @@ class PickupZone {
     return closest + (corner - closest) * (limit / best);
   }
 
-  static Translation2d _closestOnSegment(
+  // the closest point to p on the line from a to b
+  static Translation2d _closestOnLine(
       Translation2d a, Translation2d b, Translation2d p) {
     final Translation2d ab = b - a;
-    final num len2 = ab.x * ab.x + ab.y * ab.y;
-    if (len2 < 1e-12) return a;
+    final num lengthSquared = ab.x * ab.x + ab.y * ab.y;
+    if (lengthSquared < 1e-12) return a;
     final num t =
-        (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).clamp(0, 1);
+        (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / lengthSquared).clamp(0, 1);
     return a + ab * t;
   }
 }

@@ -9,14 +9,17 @@ import 'package:pathplanner/path/rotation_target.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
-/// The route a robot drives when it takes a region's pivot: the main path up to the end of the
-/// region, then the pivot path.
+// The whole route a robot drives when it diverts: the main path up to the end of the region,
+// then the backup ("pivot") path. The app uses this to draw and preview the divert.
 class PivotRoute {
   static PathPlannerPath build(PathPlannerPath main, ObstacleRegion region) {
     PathPlannerPath divert = region.divertPath!;
     int n = main.waypoints.length;
+    // the split happens at the end of the region: curve number i, t of the way along it
     int i = min(region.endPos.floor(), n - 2).clamp(0, n - 2);
     double t = (region.endPos - i).clamp(0.0, 1.0).toDouble();
+
+    // the 4 points that shape that curve (2 waypoints + their 2 handles)
 
     Waypoint a = main.waypoints[i];
     Waypoint b = main.waypoints[i + 1];
@@ -31,6 +34,7 @@ class PivotRoute {
     }
     Translation2d p3 = b.anchor;
 
+    // cut the curve at t (same de Casteljau trick as PathTools.java on the robot side)
     Translation2d q1 = _lerp(p0, p1, t);
     Translation2d q2 = _lerp(p1, p2, t);
     Translation2d q3 = _lerp(p2, p3, t);
@@ -38,6 +42,7 @@ class PivotRoute {
     Translation2d r2 = _lerp(q2, q3, t);
     Translation2d split = _lerp(r1, r2, t);
 
+    // main path waypoints up to the split, then the backup path starting right at the split
     List<Waypoint> route =
         PathPlannerPath.cloneWaypoints(main.waypoints.sublist(0, i + 1));
     route.last.nextControl = q1;
@@ -47,6 +52,7 @@ class PivotRoute {
       pivot.first.prevControl = r1;
     }
 
+    // glue them together into one path with the main path's settings and the backup's ending
     PathPlannerPath result = PathPlannerPath.defaultPath(
       pathDir: main.pathDir,
       fs: main.fs,
@@ -68,6 +74,9 @@ class PivotRoute {
 
     num splitPos = i + t;
     _RouteMath math = _RouteMath(i, t, splitPos);
+
+    // copy over the zones, rotations and markers: the main path's ones before the split,
+    // and all the backup path's ones, with their positions moved to fit the new path
 
     List<ConstraintsZone> constraintZones = [];
     for (ConstraintsZone zone in main.constraintZones) {
@@ -154,6 +163,7 @@ class PivotRoute {
   }
 }
 
+// moves positions from the main path or the backup path onto the glued-together route
 class _RouteMath {
   final int i;
   final double t;
@@ -161,6 +171,7 @@ class _RouteMath {
 
   _RouteMath(this.i, this.t, this.splitPos);
 
+  // main path spots: the cut curve got shorter, so stretch spots on it
   num fromMain(num pos) {
     if (pos <= i || t <= 0) {
       return pos;
@@ -168,6 +179,7 @@ class _RouteMath {
     return i + (pos - i) / t;
   }
 
+  // backup path spots: they come after the main path's waypoints
   num fromPivot(num pos) {
     return pos + i + 1;
   }

@@ -6,22 +6,15 @@ import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import edu.wpi.first.wpilibj2.command.WrapperCommand;
 import java.util.function.DoubleSupplier;
 
-/**
- * Wraps a command the driver starts with a button, for teleop:
- *
- * <ul>
- *   <li>In teleop, the drivetrain is stopped when it starts, and whenever it is cut short (the
- *       button let go, or the driver took over), so the robot never keeps driving at the last
- *       speed it was given. When it finishes on its own, the command inside decides, so an auto
- *       that pathfinds into a path at speed keeps its speed.
- *   <li>It ends when the driver moves a stick (see {@link ReactivePathing#stopWhenDriverMoves}).
- *       This only starts counting once every stick has been back in the middle since the command
- *       started, so a driver still pushing a stick while pressing the button doesn't end it at
- *       once. Only in teleop: in auto, no one is driving.
- * </ul>
- */
+/** Wraps a teleop button command so the driver can always take over. */
+// What it adds:
+//   - in teleop, the robot stops when the command starts and when it gets cut short, so it never
+//     keeps rolling at the last speed
+//   - it ends as soon as the driver moves a stick (see stopWhenDriverMoves). it only starts
+//     watching once the sticks have been back in the middle, so if the driver is still holding a
+//     stick when they press the button it doesn't end right away
 class DriverCommand extends WrapperCommand {
-    static final double DEADBAND = 0.15;
+    static final double DEADBAND = 0.15; // stick moved more than this = driver wants control
 
     private boolean sticksWereCentered;
     private boolean takenOver;
@@ -46,6 +39,7 @@ class DriverCommand extends WrapperCommand {
             return true;
         }
         takenOver = driverTookOver();
+        // if we're inside a bigger command (like a sequence), cancel that whole thing instead
         if (takenOver && ReactivePathing.driveSubsystems.length > 0) {
             CommandScheduler scheduler = CommandScheduler.getInstance();
             Command top = scheduler.requiring(ReactivePathing.driveSubsystems[0]);
@@ -65,6 +59,7 @@ class DriverCommand extends WrapperCommand {
         }
     }
 
+    // has the driver moved a stick (after first letting them all go back to the middle)?
     private boolean driverTookOver() {
         DoubleSupplier[] sticks = ReactivePathing.driverSticks;
         if (sticks == null || sticks.length == 0 || !DriverStation.isTeleopEnabled()) {

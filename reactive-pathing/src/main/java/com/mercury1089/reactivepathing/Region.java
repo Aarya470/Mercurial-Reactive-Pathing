@@ -19,12 +19,10 @@ import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 
-/**
- * One region drawn on a path in the app: a part of the path to watch, and what to do there.
- *
- * <p>Positions along a path are "waypoint relative": 0 is the first waypoint, 1 is the second, 1.5
- * is halfway between the second and third, and so on. That is how PathPlanner measures them.
- */
+/** One region drawn on a path in the app: a stretch of path to watch, and what to do there. */
+// The app saves regions inside the .path file under "obstacleRegions". This file reads them back.
+// startPos/endPos use PathPlanner's waypoint counting: 0 = first waypoint, 1.5 = halfway between
+// the 2nd and 3rd, etc.
 public class Region {
     /** What makes the region react */
     public enum Trigger {
@@ -45,9 +43,11 @@ public class Region {
         DIVERT
     }
 
-    static final double NO_ZONE_PIECE_DISTANCE = 2.0;
+    static final double NO_ZONE_PIECE_DISTANCE = 2.0; // no orange zone drawn? then any piece within 2 m counts
 
-    private static final Map<String, JSONObject> fileCache = new HashMap<>();
+    private static final Map<String, JSONObject> fileCache = new HashMap<>(); // so each file only gets read once
+
+    // everything the app saved for this region
 
     final double startPos;
     final double endPos;
@@ -70,10 +70,12 @@ public class Region {
         this.pickupZone = pickupZone;
     }
 
+    // is this spot on the path inside the region?
     boolean contains(double pos) {
         return pos >= startPos && pos <= endPos;
     }
 
+    // all the regions on a path (empty if it has none)
     static List<Region> forPath(PathPlannerPath path) {
         JSONObject json = readPathFile(path.name);
         if (json == null) {
@@ -81,6 +83,7 @@ public class Region {
         }
         try {
             List<Region> regions = fromJson(json);
+            // the auto might use this path mirrored, so mirror the regions to match
             if (isMirrored(path, json)) {
                 regions = mirror(regions);
             }
@@ -91,6 +94,7 @@ public class Region {
         }
     }
 
+    // reads deploy/pathplanner/paths/<name>.path
     private static JSONObject readPathFile(String pathName) {
         if (fileCache.containsKey(pathName)) {
             return fileCache.get(pathName);
@@ -106,6 +110,7 @@ public class Region {
         return json;
     }
 
+    // turns the saved JSON into Region objects. anything missing gets a normal default
     static List<Region> fromJson(JSONObject pathJson) {
         List<Region> regions = new ArrayList<>();
         for (Object item : listOf(pathJson.get("obstacleRegions"))) {
@@ -148,6 +153,8 @@ public class Region {
         return regions;
     }
 
+    // backup paths are saved right inside the region, so we build a path from that JSON.
+    // (PathPlanner only has hotReload for this, so we make a dummy path and reload it)
     static PathPlannerPath pathFromJson(JSONObject json) {
         List<Waypoint> waypoints = PathPlannerPath.waypointsFromPoses(new Pose2d(), new Pose2d(1, 0, Rotation2d.kZero));
         PathPlannerPath path = new PathPlannerPath(waypoints, new PathConstraints(1, 1, 1, 1), null, new GoalEndState(0, Rotation2d.kZero));
@@ -155,6 +162,7 @@ public class Region {
         return path;
     }
 
+    // true if the path in the auto is the file's path flipped top-to-bottom
     static boolean isMirrored(PathPlannerPath path, JSONObject pathJson) {
         JSONArray waypointsInFile = listOf(pathJson.get("waypoints"));
         if (waypointsInFile.size() != path.getWaypoints().size()) {
@@ -176,6 +184,7 @@ public class Region {
         return allMirrored && !allSame;
     }
 
+    // flips the zones and backup paths top-to-bottom
     static List<Region> mirror(List<Region> regions) {
         List<Region> mirrored = new ArrayList<>();
         for (Region region : regions) {
@@ -192,6 +201,7 @@ public class Region {
         return mirrored;
     }
 
+    // little JSON helpers
     private static Translation2d point(JSONObject json) {
         return new Translation2d(number(json.get("x")), number(json.get("y")));
     }

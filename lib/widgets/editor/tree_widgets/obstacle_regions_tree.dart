@@ -10,6 +10,8 @@ import 'package:pathplanner/widgets/number_text_field.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:undo/undo.dart';
 
+// The "Path Regions" panel on the right side of the path editor.
+// One card per region, with the range slider, robot / game piece, wait time, continue / divert.
 class ObstacleRegionsTree extends StatefulWidget {
   final PathPlannerPath path;
   final VoidCallback? onPathChanged;
@@ -37,10 +39,12 @@ class ObstacleRegionsTree extends StatefulWidget {
 class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
   List<ObstacleRegion> get regions => widget.path.obstacleRegions;
 
-  final List<ExpansibleController> _controllers = [];
-  final ExpansibleController _listController = ExpansibleController();
+  final List<ExpansibleController> _controllers =
+      []; // opens/closes each region card
+  final ExpansibleController _listController =
+      ExpansibleController(); // opens/closes the whole panel
 
-  /// The highest position a region can use, from the last waypoint
+  // the furthest a region can go (the last waypoint)
   double get _maxPos => max(1, widget.path.waypoints.length - 1).toDouble();
 
   @override
@@ -55,9 +59,8 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     _syncControllers();
   }
 
+  // keeps one card controller per region, and makes sure every game piece region has a zone
   void _syncControllers() {
-    // Game piece regions always use a zone. Paths get one when loaded; this covers any other
-    // way a region arrives without one. Save it so the robot uses the same zone.
     if (widget.path.addMissingPickupZones()) {
       widget.path.saveFile();
     }
@@ -69,13 +72,13 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     }
   }
 
-  /// A zone that surrounds the region's part of the path
+  // the starting box around the region
   List<Translation2d> _defaultZone(ObstacleRegion region) {
     return PickupZone.defaultZone(widget.path, region);
   }
 
-  /// After the region's range changes, pull in any zone corner that is now too far from it.
-  /// The rest of the zone's shape is kept.
+  // after the slider moves, pull in corners that are now too far away.
+  // if that makes a weird shape (or the zone stops covering the region), just reset the zone
   void _fitZoneToRange(ObstacleRegion region) {
     final zone = region.pickupZone;
     if (region.trigger != RegionTrigger.gamePiece || zone == null) return;
@@ -95,15 +98,15 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     }
   }
 
-  /// The regions before the range slider started moving, for undo
+  // what the regions were before the slider started moving (so undo goes back to that)
   List<ObstacleRegion>? _rangeBefore;
 
-  /// Open a region's card and select it so it shows on the field
+  // open a region's card and highlight it on the field (used right after adding one)
   void _openRegion(int index) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!_listController.isExpanded) _listController.expand();
-      // The region's card only exists once the list is open, so wait one more frame
+      // the card only exists once the panel is open, so wait one more frame
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || index >= _controllers.length) return;
         if (!_controllers[index].isExpanded) _controllers[index].expand();
@@ -113,7 +116,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     });
   }
 
-  /// Make a change that can be undone. [change] edits the path's region list.
+  // every edit goes through here so ctrl+z works
   void _edit(void Function() change) {
     final before = PathPlannerPath.cloneObstacleRegions(regions);
     widget.undoStack.add(Change(
@@ -170,6 +173,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
     );
   }
 
+  // one region's card
   Widget _buildRegionCard(int index) {
     final region = regions[index];
     String continueLabel = 'Continue path';
@@ -195,6 +199,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
       title: Text(
           'Region ${index + 1}: ${region.startPos.toStringAsFixed(2)} to ${region.endPos.toStringAsFixed(2)}'),
       children: [
+        // which part of the path the region covers
         const Text('Part of the path to watch'),
         RangeSlider(
           values:
@@ -239,6 +244,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
             ));
           },
         ),
+        // robot or game piece
         const SizedBox(height: 8),
         SegmentedButton<RegionTrigger>(
           segments: const [
@@ -281,6 +287,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
             ),
           ),
         ],
+        // robot regions: which team counts, and how long to wait
         if (region.trigger == RegionTrigger.robot) ...[
           const SizedBox(height: 8),
           Row(
@@ -319,6 +326,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
           ),
         ],
         const SizedBox(height: 8),
+        // continue or divert
         if (region.trigger == RegionTrigger.gamePiece)
           const Text('After the pickup:'),
         SegmentedButton<RegionAction>(

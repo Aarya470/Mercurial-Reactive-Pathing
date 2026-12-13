@@ -1,22 +1,18 @@
 import 'package:file/file.dart';
 import 'package:pathplanner/services/log.dart';
 
-/// Saves files one write at a time per file, so quick repeated saves (like dragging a path)
-/// never overlap. Windows refuses a write while the same file is still being written, which
-/// used to show up as an uncaught FileSystemException.
-///
-/// If a write is already running for a file, only the newest content is kept and written
-/// when it finishes. A failed write is retried a few times before it is logged.
+// Saves files one at a time. Dragging a path saves a LOT, and Windows crashes if you write a
+// file while it's still being written. So if a save is already going, we just remember the
+// newest content and write that when the first save finishes. Failed saves get retried a few times.
 class SafeFileWriter {
   static const int _maxAttempts = 4;
 
-  static final Map<String, String> _queued = {};
-  static final Map<String, Future<bool>> _running = {};
+  static final Map<String, String> _queued =
+      {}; // file -> newest content waiting to be saved
+  static final Map<String, Future<bool>> _running =
+      {}; // file -> the save happening now
 
-  /// Write [content] to [file]. The write starts right away unless another write to the same
-  /// file is still running.
-  ///
-  /// Returns true once the content (or newer content queued after it) is on disk.
+  // save it now, or after the save that's already running. true once it's on disk
   static Future<bool> write(File file, String content) {
     final key = file.path;
     final running = _running[key];
@@ -29,6 +25,7 @@ class SafeFileWriter {
     return future;
   }
 
+  // actually write it (retrying with a short wait), then do the queued save if there is one
   static Future<bool> _write(File file, String key, String content) async {
     bool ok = false;
     for (int attempt = 1; attempt <= _maxAttempts; attempt++) {

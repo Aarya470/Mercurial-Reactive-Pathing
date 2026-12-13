@@ -12,6 +12,7 @@ public class Robot extends TimedRobot {
 
     public Robot() {
         robotContainer = new RobotContainer();
+        // run the pathfinder once at startup so the first real pathfind isn't slow
         CommandScheduler.getInstance().schedule(PathfindingCommand.warmupCommand());
     }
 

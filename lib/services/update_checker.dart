@@ -7,6 +7,8 @@ import 'package:pathplanner/services/log.dart';
 import 'package:version/version.dart';
 import 'package:http/http.dart' as http;
 
+// Checks for updates: the app itself (from GitHub releases) and the robot project's libraries
+// (from the vendordep files' jsonUrl links).
 class UpdateChecker {
   final GitHub _github;
   static const String _jsonURL =
@@ -14,11 +16,16 @@ class UpdateChecker {
 
   UpdateChecker() : _github = GitHub();
 
+  // the newest release on our GitHub page
+  Future<Release> _latestRelease() {
+    return _github.repositories.getLatestRelease(
+        RepositorySlug('Aarya470', 'Mercurial-Reactive-Pathing'));
+  }
+
+  // is there a newer app than this one?
   Future<bool> isGuiUpdateAvailable(String currentVersion) async {
     try {
-      Release latestRelease = await _github.repositories.getLatestRelease(
-          RepositorySlug(
-              'Aarya470', 'Mercurial-Reactive-Pathing'));
+      Release latestRelease = await _latestRelease();
       String latestVersion = latestRelease.tagName!.substring(1);
 
       Log.verbose(
@@ -28,8 +35,7 @@ class UpdateChecker {
       Version latest = Version.parse(latestVersion);
 
       if (current.major == 0 && current.minor == 0 && current.patch == 0) {
-        // Dev build
-        return false;
+        return false; // 0.0.0 = a build on someone's laptop, never nag those
       }
 
       return latest > current;
@@ -38,12 +44,10 @@ class UpdateChecker {
     }
   }
 
-  /// Download link for the Windows installer in the latest release, or null if there isn't one.
+  // the download link for the newest Windows installer (null if there isn't one)
   Future<String?> getWindowsInstallerUrl() async {
     try {
-      Release latestRelease = await _github.repositories.getLatestRelease(
-          RepositorySlug(
-              'Aarya470', 'Mercurial-Reactive-Pathing'));
+      Release latestRelease = await _latestRelease();
       for (ReleaseAsset asset in latestRelease.assets ?? []) {
         if ((asset.name ?? '').endsWith('-Windows-setup.exe')) {
           return asset.browserDownloadUrl;
@@ -55,12 +59,7 @@ class UpdateChecker {
     return null;
   }
 
-  /// Checks the robot project's robot library.
-  ///
-  /// Returns [RobotLibraryUpdate.oldLibrary] if the project still uses the 1.x library
-  /// (PathplannerLib-BackupPaths), which 2.0 replaced, [RobotLibraryUpdate.newerVersion] if its
-  /// Reactive Autonomous Pathing is older than the latest release, and otherwise
-  /// [RobotLibraryUpdate.none].
+  // does the robot project need a newer robot library? (or is it still on the old 1.x one?)
   Future<RobotLibraryUpdate> checkRobotLibrary(
       {required Directory projectDir, required FileSystem fs}) async {
     File oldLibraryFile = fs.file(
@@ -90,15 +89,14 @@ class UpdateChecker {
           return RobotLibraryUpdate.newerVersion;
         }
       } catch (e) {
-        // Can't get file. Probably not connected to internet
+        // couldn't download it, probably no internet. just skip it
       }
     }
 
     return RobotLibraryUpdate.none;
   }
 
-  /// The robot libraries this app works with, by their vendordep uuid. Their newer versions are
-  /// offered in the app, so teams don't have to look for them.
+  // the libraries we offer updates for (by the uuid inside their vendordep file)
   static const Map<String, String> followedLibraries = {
     '1b42324f-17c6-4875-8e77-1c312bc8c786': 'PathplannerLib',
     '69302fcf-8d64-4e4a-abe9-2343d663ce20': 'Robot Detection',
@@ -106,9 +104,8 @@ class UpdateChecker {
     '515fe07e-bfc6-11fa-b3de-0242ac130004': 'PhotonLib',
   };
 
-  /// Finds newer versions of the robot project's libraries (see [followedLibraries]), from the
-  /// jsonUrl in each vendordep file. Only versions for the same FRC year: moving to a new year
-  /// also needs a new WPILib, so that is left to the WPILib tools.
+  // for each library above in the robot project, download its newest vendordep file and see if
+  // it's newer. only the same FRC year (a new year needs a new WPILib, so WPILib handles that)
   Future<List<LibraryUpdate>> findLibraryUpdates(
       {required Directory projectDir,
       required FileSystem fs,
@@ -153,15 +150,15 @@ class UpdateChecker {
           ));
         }
       } catch (e) {
-        // Offline, or a file we can't read: nothing to offer for it
+        // offline, or a weird file. skip it
         Log.verbose('Could not check ${entity.path} for updates: $e');
       }
     }
     return updates;
   }
 
-  /// Writes the new vendordep files into the robot project. The libraries download the next time
-  /// the robot code builds with internet.
+  // the "Update" button: write the new vendordep files into the robot project.
+  // the libraries download next time the robot code builds
   Future<void> installLibraryUpdates(List<LibraryUpdate> updates,
       {required Directory projectDir, required FileSystem fs}) async {
     for (LibraryUpdate update in updates) {
@@ -171,7 +168,7 @@ class UpdateChecker {
     }
   }
 
-  /// PhotonLib versions start with a v, such as v2026.3.4
+  // PhotonLib versions start with a v (like v2026.3.4), so take that off first
   static Version _parseVersion(String version) {
     if (version.startsWith('v')) {
       return Version.parse(version.substring(1));
@@ -180,15 +177,14 @@ class UpdateChecker {
   }
 }
 
-/// A newer version of one of the robot project's libraries.
+// one library that has a newer version
 class LibraryUpdate {
   final String name;
   final String fileName;
   final String currentVersion;
   final String newVersion;
 
-  /// The new vendordep file
-  final String newJson;
+  final String newJson; // the new vendordep file
 
   const LibraryUpdate({
     required this.name,
@@ -199,14 +195,9 @@ class LibraryUpdate {
   });
 }
 
-/// What the robot project's robot library needs, from [UpdateChecker.checkRobotLibrary].
+// what checkRobotLibrary found
 enum RobotLibraryUpdate {
-  /// Nothing: it is up to date, or the project doesn't use it
-  none,
-
-  /// A newer Reactive Autonomous Pathing is out
-  newerVersion,
-
-  /// The project still uses the 1.x library, PathplannerLib-BackupPaths
-  oldLibrary,
+  none, // up to date (or the project doesn't use it)
+  newerVersion, // a newer Reactive Autonomous Pathing is out
+  oldLibrary, // still on the old 1.x library (PathplannerLib-BackupPaths)
 }

@@ -10,18 +10,17 @@ import edu.wpi.first.wpilibj2.command.WrapperCommand;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Wraps a pathfinding command so it goes around robots the camera sees. While it runs, robots seen
- * in the last half second are given to PathPlanner's pathfinder as obstacles, and the pathfinder
- * replans if one gets in the way of the route. When it ends, the obstacles are taken away again.
- */
+/** Wraps a pathfind so it drives around robots the camera sees. */
+// While it runs, every robot the camera saw in the last half second gets handed to PathPlanner's
+// pathfinder as a 2 m x 2 m box to avoid. The pathfinder re-plans if a box lands on the route.
+// When it ends, the boxes get cleared.
 class AvoidRobotsCommand extends WrapperCommand {
-    static final double HALF_SIZE = 1.0;
-    static final double MEMORY_SECONDS = 0.5;
-    static final double SAME_ROBOT_DISTANCE = 1.0;
-    static final double SEND_EVERY_SECONDS = 0.25;
-    static final double MOVED_DISTANCE = 0.3;
-    static final double ON_US_DISTANCE = 0.5;
+    static final double HALF_SIZE = 1.0; // each robot becomes a box 1 m out in every direction
+    static final double MEMORY_SECONDS = 0.5; // keep a robot this long after the camera loses it
+    static final double SAME_ROBOT_DISTANCE = 1.0; // sightings this close together are the same robot
+    static final double SEND_EVERY_SECONDS = 0.25; // don't make the pathfinder re-plan more than 4x a second
+    static final double MOVED_DISTANCE = 0.3; // robots that moved less than this don't count as changed
+    static final double ON_US_DISTANCE = 0.5; // a "robot" this close to us is probably just us, ignore it
 
     private static class SeenRobot {
         final Translation2d position;
@@ -35,9 +34,9 @@ class AvoidRobotsCommand extends WrapperCommand {
 
     private final Translation2d goal;
     private final List<SeenRobot> seenRobots = new ArrayList<>();
-    private List<Translation2d> sent = null;
+    private List<Translation2d> sent = null; // the robots we last gave the pathfinder
     private double sentTime = 0;
-    private boolean avoiding;
+    private boolean avoiding; // false if there's no camera or reacting is switched off
 
     AvoidRobotsCommand(Command pathfinding, Translation2d goal) {
         super(pathfinding);
@@ -72,8 +71,12 @@ class AvoidRobotsCommand extends WrapperCommand {
         sent = null;
     }
 
+    // update the robots we know about and give them to the pathfinder.
+    // now = true sends right away, otherwise only when something changed (so it doesn't re-plan nonstop)
     private void sendObstacles(boolean now) {
         double time = Timer.getFPGATimestamp();
+
+        // forget old robots, add the ones the camera sees right now
         List<SeenRobot> kept = new ArrayList<>();
         for (SeenRobot old : seenRobots) {
             if (time - old.time <= MEMORY_SECONDS) {
@@ -98,6 +101,7 @@ class AvoidRobotsCommand extends WrapperCommand {
         seenRobots.clear();
         seenRobots.addAll(kept);
 
+        // skip robots sitting on our goal (we'd never get there) or on top of us
         Translation2d us = robotPosition();
         List<Translation2d> robots = new ArrayList<>();
         for (SeenRobot robot : seenRobots) {
@@ -111,6 +115,7 @@ class AvoidRobotsCommand extends WrapperCommand {
                 return;
             }
         }
+        // turn each robot into a box (two opposite corners)
         List<Pair<Translation2d, Translation2d>> boxes = new ArrayList<>();
         for (Translation2d robot : robots) {
             Translation2d corner = new Translation2d(HALF_SIZE, HALF_SIZE);
@@ -125,6 +130,7 @@ class AvoidRobotsCommand extends WrapperCommand {
         return Math.abs(point.getX() - center.getX()) <= HALF_SIZE && Math.abs(point.getY() - center.getY()) <= HALF_SIZE;
     }
 
+    // true if both lists have the same robots in about the same spots
     private static boolean sameRobots(List<Translation2d> a, List<Translation2d> b) {
         if (b == null || a.size() != b.size()) {
             return false;
@@ -147,6 +153,7 @@ class AvoidRobotsCommand extends WrapperCommand {
         return ReactivePathing.robotPose.get().getTranslation();
     }
 
+    // for the tests
     List<Translation2d> sentRobots() {
         return sent;
     }

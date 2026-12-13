@@ -3,12 +3,17 @@ import 'package:flutter/foundation.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
-/// Which robots count as obstacles for a region
+// A "region" is a stretch of a path that watches for a robot or a game piece.
+// This file is what a region is in the app, and how it gets saved into the .path file.
+// The robot library (Region.java) reads the same JSON back on the robot.
+
+// which robots count for a robot region
 enum ObstacleTeam {
   opponent,
   teammate,
   any;
 
+  // read it back from the file (anything weird = any)
   static ObstacleTeam fromName(String? name) {
     for (final team in ObstacleTeam.values) {
       if (team.name == name) return team;
@@ -17,13 +22,10 @@ enum ObstacleTeam {
   }
 }
 
-/// What the robot does when an obstacle stays in a region for the full timeout
+// what to do when the region kicks in
 enum RegionAction {
-  /// Ignore the obstacle and keep following the main path
-  continuePath,
-
-  /// Leave the main path where the robot is and follow the diverge path
-  divert;
+  continuePath, // keep going on the path
+  divert; // switch to the backup path
 
   static RegionAction fromName(String? name) {
     for (final action in RegionAction.values) {
@@ -33,13 +35,10 @@ enum RegionAction {
   }
 }
 
-/// What a region watches for
+// what the region watches for
 enum RegionTrigger {
-  /// Another robot in the way of the path
-  robot,
-
-  /// A game piece close to the robot, to go pick up
-  gamePiece;
+  robot, // a robot in the way
+  gamePiece; // a game piece to go grab
 
   static RegionTrigger fromName(String? name) {
     for (final trigger in RegionTrigger.values) {
@@ -49,32 +48,24 @@ enum RegionTrigger {
   }
 }
 
-/// A part of a path that is watched for another robot or for a game piece.
-///
-/// [startPos] and [endPos] use the same scale as rotation targets: 0 is the first
-/// waypoint and the last waypoint is the number of waypoints minus one.
 class ObstacleRegion {
+  // where it starts and ends on the path. same counting as rotation targets:
+  // 0 = first waypoint, 1.5 = halfway between the 2nd and 3rd waypoint
   num startPos;
   num endPos;
   ObstacleTeam obstacleTeam;
-
-  /// Seconds to stop and wait before deciding. Null means decide right away.
-  double? blockTimeoutSec;
+  double?
+      blockTimeoutSec; // how long to sit and wait for the robot to move (null = don't wait)
   RegionAction action;
-
-  /// The path followed after a divert. Only used when [action] is [RegionAction.divert].
-  PathPlannerPath? divertPath;
-
-  /// What the region watches for
+  PathPlannerPath? divertPath; // the backup path (only for divert)
   RegionTrigger trigger;
 
-  /// Game piece regions: corners of the pickup zone in field meters, in order around the edge.
-  /// A piece is picked up only if it is inside this zone. Null means no zone (game piece regions
-  /// get one added when the path loads).
+  // the orange pickup zone: its corners in meters, going around the edge.
+  // a piece only gets picked up if it's inside
   List<Translation2d>? pickupZone;
 
-  /// Half the width of a new pickup zone, meters
-  static const double defaultZoneHalfSize = 0.75;
+  static const double defaultZoneHalfSize =
+      0.75; // new zones start as a 1.5 m square
 
   ObstacleRegion({
     required this.startPos,
@@ -87,7 +78,7 @@ class ObstacleRegion {
     this.pickupZone,
   });
 
-  /// A square pickup zone centered on [center]
+  // a square zone around a point
   static List<Translation2d> squareZone(Translation2d center,
       [double halfSize = defaultZoneHalfSize]) {
     return [
@@ -98,8 +89,7 @@ class ObstacleRegion {
     ];
   }
 
-  /// Parse one entry from a path file. [pathsDir] and [fs] are the same values the
-  /// parent path was loaded with, so the diverge path can be edited like any other path.
+  // read a region from the .path file
   ObstacleRegion.fromJson(Map<String, dynamic> json,
       {required String pathsDir, required FileSystem fs})
       : startPos = json['startPos'] ?? 0,
@@ -107,7 +97,7 @@ class ObstacleRegion {
         obstacleTeam = ObstacleTeam.fromName(json['obstacleTeam']),
         blockTimeoutSec = _secondsFromJson(json['blockTimeoutSec']),
         action = RegionAction.fromName(json['action']),
-        divertPath = _divertFromJson(json['divertPath'], pathsDir, fs),
+        divertPath = _backupPathFromJson(json['divertPath'], pathsDir, fs),
         trigger = RegionTrigger.fromName(json['trigger']),
         pickupZone = _zoneFromJson(json['pickupZone']);
 
@@ -118,12 +108,16 @@ class ObstacleRegion {
     return (value as num).toDouble();
   }
 
-  static PathPlannerPath? _divertFromJson(
+  // the backup path is saved right inside the region, not as its own file
+  static PathPlannerPath? _backupPathFromJson(
       dynamic value, String pathsDir, FileSystem fs) {
     if (value == null) {
       return null;
     }
-    return _nestedPath(value, pathsDir, fs);
+    final path = PathPlannerPath.fromJson(Map<String, dynamic>.from(value),
+        value['name'] ?? 'Diverge Path', pathsDir, fs);
+    path.isNested = true; // "nested" = it lives inside another path's file
+    return path;
   }
 
   static List<Translation2d>? _zoneFromJson(dynamic value) {
@@ -134,6 +128,7 @@ class ObstacleRegion {
     ];
   }
 
+  // a full copy (used for undo/redo)
   ObstacleRegion clone() {
     return ObstacleRegion(
       startPos: startPos,
@@ -145,14 +140,6 @@ class ObstacleRegion {
       trigger: trigger,
       pickupZone: _copyZone(),
     );
-  }
-
-  static PathPlannerPath _nestedPath(
-      Map<String, dynamic> json, String pathsDir, FileSystem fs) {
-    final path = PathPlannerPath.fromJson(Map<String, dynamic>.from(json),
-        json['name'] ?? 'Diverge Path', pathsDir, fs);
-    path.isNested = true;
-    return path;
   }
 
   List<Translation2d>? _copyZone() {
@@ -169,6 +156,7 @@ class ObstacleRegion {
     return copy;
   }
 
+  // what gets saved into the .path file
   Map<String, dynamic> toJson() {
     return {
       'startPos': startPos,
@@ -183,6 +171,7 @@ class ObstacleRegion {
     };
   }
 
+  // two regions are equal if everything matches (the backup path isn't compared)
   @override
   bool operator ==(Object other) =>
       other is ObstacleRegion &&

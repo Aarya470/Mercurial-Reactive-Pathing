@@ -3,6 +3,7 @@ import 'package:pathplanner/services/app_updater.dart';
 import 'package:pathplanner/services/update_checker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+// The "Update available" card at the top of the app. It slides in if GitHub has a newer version.
 class UpdateCard extends StatefulWidget {
   final String currentVersion;
   final UpdateChecker updateChecker;
@@ -20,7 +21,7 @@ class UpdateCard extends StatefulWidget {
 class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
   late AnimationController _updateController;
   late Animation<Offset> _offsetAnimation;
-  bool _visibile = false;
+  bool _visibile = false; // hidden until we know there's an update
   final String _releaseURL =
       'https://github.com/Aarya470/Mercurial-Reactive-Pathing/releases/latest';
 
@@ -36,6 +37,7 @@ class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
       curve: Curves.ease,
     ));
 
+    // ask GitHub in the background, and slide the card in if there's an update
     widget.updateChecker
         .isGuiUpdateAvailable(widget.currentVersion)
         .then((value) {
@@ -127,7 +129,7 @@ class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
   }
 }
 
-/// Downloads and installs the update on Windows, showing progress.
+// the popup with the progress bar while the Windows update downloads and installs
 class _InstallUpdateDialog extends StatefulWidget {
   final UpdateChecker updateChecker;
   final VoidCallback onFallback;

@@ -19,6 +19,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.Constants.SWERVE;
 
+// a pretend swerve drive for the simulator. swap this for your team's real drivetrain
 public class SwerveSubsystem extends SubsystemBase {
     private SimSwerveModule[] modules;
     private SwerveDriveKinematics kinematics;
@@ -33,6 +34,8 @@ public class SwerveSubsystem extends SubsystemBase {
         kinematics = new SwerveDriveKinematics(SWERVE.FRONT_LEFT_OFFSET, SWERVE.FRONT_RIGHT_OFFSET, SWERVE.BACK_LEFT_OFFSET, SWERVE.BACK_RIGHT_OFFSET);
         odometry = new SwerveDriveOdometry(kinematics, gyro.getRotation2d(), getPositions());
 
+        // the one line that's different from normal PathPlanner:
+        // ReactivePathing.configure instead of AutoBuilder.configure, same arguments
         try {
             RobotConfig config = RobotConfig.fromGUISettings();
             ReactivePathing.configure(
@@ -48,6 +51,7 @@ public class SwerveSubsystem extends SubsystemBase {
             DriverStation.reportError("Failed to load PathPlanner config and set up path following", e.getStackTrace());
         }
 
+        // show the path on the Field widget
         PathPlannerLogging.setLogActivePathCallback((poses) -> field.getObject("path").setPoses(poses));
         SmartDashboard.putData("Field", field);
     }
@@ -107,6 +111,7 @@ public class SwerveSubsystem extends SubsystemBase {
         return DriverStation.getAlliance().isPresent() && DriverStation.getAlliance().get() == Alliance.Red;
     }
 
+    // fake swerve module: it just does whatever it's told, instantly
     class SimSwerveModule {
         private SwerveModulePosition currentPosition = new SwerveModulePosition();
         private SwerveModuleState currentState = new SwerveModuleState();
@@ -126,6 +131,7 @@ public class SwerveSubsystem extends SubsystemBase {
         }
     }
 
+    // fake gyro: adds up the turn speed every 20 ms
     class SimGyro {
         private Rotation2d currentRotation = new Rotation2d();
 

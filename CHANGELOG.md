@@ -2,10 +2,17 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
-## 2.5.0
+## 2.6.0
+
+- **2.5.0 never came out**, so everything in its notes below is in this version too: the new name (Mercurial), following paths by progress, and the release fixes.
+- The code is easier to read. Every file in the robot library, the example robot project and the app's region, pickup zone and update code has short, plain comments explaining what each part does, and the robot library uses plainer names inside. The intake code that two commands had copies of is now in one place. Nothing a team calls has changed, and every test still passes.
+- Fixed: the Windows download couldn't be built, because GitHub's Windows build machines no longer come with `unzip`, which the Flutter setup needs. That is why 2.4.0 and 2.5.0 never came out.
+- The example robot project uses Reactive Autonomous Pathing 2.6.0.
+
+## 2.5.0 (never came out, everything here is in 2.6.0)
 
 - **PathPlanner Backup Paths is now Mercurial.** The app, its downloads and the GitHub page (github.com/Aarya470/Mercurial-Reactive-Pathing) use the new name. The robot library keeps its name, Reactive Autonomous Pathing, so robot code doesn't change. The library's new link is `https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json`; the old link still works and offers this version.
-- Fixed: the Windows download didn't build for 2.4.0, so 2.4.0 was never released. Its changes are in this version.
+- 2.4.0 never came out (its Windows download didn't build), so its changes are in this version.
 - Fixed: when two versions were released at once, the older one could replace the newer one on the library site, so the site offered 2.2.1 instead of 2.3.0. Now an older release never replaces a newer one.
 - New: `ReactivePathing.followByProgress()` follows every path by how far along it the robot is, instead of by time. After a bump or with a slow robot, it carries on from where it is instead of chasing a point that moved on; event markers run when the robot passes them; and a path only ends when the robot is at its end. If the robot stops moving before the end for 2 seconds, the path gives up so the auto carries on. Paths and PID values don't change. `followByTime()` (the default) is the same as before.
 - The example robot project follows by progress.

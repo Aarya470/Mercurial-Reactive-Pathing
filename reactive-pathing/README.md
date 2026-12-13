@@ -16,6 +16,7 @@ It builds on the official [PathplannerLib](https://pathplanner.dev) and uses cam
 | `DriverCommand.java` | Wraps the teleop buttons: stops the robot when they start or are cut short, and ends them when the driver moves a stick |
 | `AvoidRobotsCommand.java` | Gives robots the camera sees to PathPlanner's pathfinder as obstacles while driving to a spot |
 | `PathfindOrStraightCommand.java` | Drives to a spot with pathfinding, or a short straight path when it is very close or the pathfinder finds no route |
+| `IntakeRunner.java` | Starts, runs and stops the team's intake during a pickup (shared by the two pickup commands) |
 | `PickUpClosestCommand.java` | The teleop pickup button: drives to the closest game piece with the intake on until it is in |
 
 ## Build and test
