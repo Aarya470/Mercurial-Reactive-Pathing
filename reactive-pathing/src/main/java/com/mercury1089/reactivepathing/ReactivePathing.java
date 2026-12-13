@@ -31,7 +31,7 @@ import java.util.function.Supplier;
 
 /**
  * Reactive Autonomous Pathing: makes PathPlanner autos react to what the cameras see, using the
- * regions you draw in the PathPlanner Backup Paths app.
+ * regions you draw in the Mercurial app.
  *
  * <p>Setup, in RobotContainer:
  *
@@ -59,6 +59,10 @@ public class ReactivePathing {
     static boolean intakeOnBack = false;
     static BooleanSupplier reactingOn = () -> true;
     static DoubleSupplier[] driverSticks = null;
+    static boolean byProgress = false;
+    static double progressPositionTolerance = 0.05;
+    static double progressRotationTolerance = 3.0;
+    static double progressStuckSeconds = 2.0;
 
     private ReactivePathing() {}
 
@@ -149,6 +153,41 @@ public class ReactivePathing {
         } else {
             reactingOn = on;
         }
+    }
+
+    /**
+     * Follow every path by how far along it the robot is, instead of by time. Normally (like
+     * PathPlanner) a path is a schedule: each moment the robot aims for where the schedule says it
+     * should be, and the path ends when the time is up. If the robot is bumped or slowed down, it
+     * chases a point that has moved on, and it can end the path short of its end.
+     *
+     * <p>With this on, the robot aims for the part of the path it has actually reached, event
+     * markers run when the robot passes them, and a path only ends when the robot is at its end
+     * (within 5 cm and 3 degrees). A slow robot just takes longer. If the robot stops moving before
+     * the end for 2 seconds, for example it is pinned, the path gives up so the auto doesn't freeze.
+     * Your PID values and paths stay the same. Call it once, next to configure(...).
+     */
+    public static void followByProgress() {
+        followByProgress(0.05, 3.0, 2.0);
+    }
+
+    /**
+     * The same, with your own tolerances.
+     *
+     * @param positionToleranceMeters how close to the end the robot must be for the path to end
+     * @param rotationToleranceDegrees how close to the end rotation it must be (swerve only)
+     * @param stuckSeconds give up on a path if the robot hasn't moved for this long before its end
+     */
+    public static void followByProgress(double positionToleranceMeters, double rotationToleranceDegrees, double stuckSeconds) {
+        byProgress = true;
+        progressPositionTolerance = positionToleranceMeters;
+        progressRotationTolerance = rotationToleranceDegrees;
+        progressStuckSeconds = stuckSeconds;
+    }
+
+    /** Follow paths by time again, like PathPlanner does. This is the default. */
+    public static void followByTime() {
+        byProgress = false;
     }
 
     /**
@@ -268,6 +307,10 @@ public class ReactivePathing {
 
     static Command plainPathfindThenFollowPath(PathPlannerPath path, PathConstraints constraints) {
         checkConfigured();
+        if (byProgress) {
+            Command getToTheStart = new PathfindingCommand(path, constraints, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
+            return new SequentialCommandGroup(getToTheStart, followPath(path));
+        }
         return new PathfindThenFollowPath(path, constraints, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
     }
 
@@ -319,6 +362,9 @@ public class ReactivePathing {
 
     static Command followPath(PathPlannerPath path) {
         checkConfigured();
+        if (byProgress) {
+            return new FollowPathByProgressCommand(path);
+        }
         return new FollowPathCommand(path, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
     }
 
@@ -366,6 +412,10 @@ public class ReactivePathing {
         intakeOnBack = false;
         reactingOn = () -> true;
         driverSticks = null;
+        byProgress = false;
+        progressPositionTolerance = 0.05;
+        progressRotationTolerance = 3.0;
+        progressStuckSeconds = 2.0;
         AutoBuilder.resetForTesting();
     }
 }

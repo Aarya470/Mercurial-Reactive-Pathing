@@ -1,14 +1,16 @@
-# PathPlanner Backup Paths
+# Mercurial
 
 A fork of the [PathPlanner](https://github.com/mjansen4857/pathplanner) editor for FRC that adds **regions**: parts of a path that watch for robots or game pieces and change what your robot does in autonomous, on the fly.
 
 Made by Aaryan Roy on FRC Team 1089 Mercury. This is not an official PathPlanner release and is not affiliated with the PathPlanner project.
 
+Mercurial used to be called **PathPlanner Backup Paths**. If you installed it under that name, the app updates itself to Mercurial, and the old library link still works and offers the newest version.
+
 ## The three pieces
 
 | Piece | What it is | Where it runs |
 | --- | --- | --- |
-| **PathPlanner Backup Paths** (this app) | The path editor: paths, autos, and the regions and pickup zones on them | Your laptop |
+| **Mercurial** (this app) | The path editor: paths, autos, and the regions and pickup zones on them | Your laptop |
 | **Reactive Autonomous Pathing** (in `reactive-pathing/`) | Makes autos react to the regions you drew | The robot |
 | **[Robot Detection](https://github.com/Aarya470/FRC-Robot-Vision)** | The camera library: sees robots and game pieces with a Limelight or PhotonVision camera | The robot |
 
@@ -41,7 +43,7 @@ In WPILib VS Code, run **WPILib: Manage Vendor Libraries → Install new librari
 
 ```
 https://aarya470.github.io/FRC-Robot-Vision/RobotDetection.json
-https://aarya470.github.io/pathplanner-backup-reactive-autos-paths/ReactiveAutonomousPathing.json
+https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json
 ```
 
 For PhotonVision cameras, also install [PhotonLib](https://docs.photonvision.org/en/latest/docs/programming/photonlib/adding-vendordep.html), with the same version as PhotonVision on your coprocessor.
@@ -130,6 +132,25 @@ How it behaves:
 - **Following a path:** the robot stops at the path's start, then follows it. While it runs, it holds the subsystems of the path's event markers, so another button using those subsystems (such as an intake button) cancels it.
 - **The switch:** with `reactOnlyWhen(...)` off, it doesn't avoid robots or react to regions (it is read when each command starts).
 - It doesn't line up exactly at the end: PathPlanner stops when its path is done. For an exact line-up, follow it with your own alignment command.
+
+### 5. Follow paths by progress instead of time (optional)
+
+Normally, like official PathPlanner, a path is a schedule: every moment the robot aims for where the schedule says it should be by then, and the path ends when the time is up. If the robot gets bumped, slowed down by defense or a low battery, or held up, it chases a point that has already moved on, and it can end the path short of where it should be.
+
+Turn on following by progress, once, next to `configure(...)`:
+
+```java
+ReactivePathing.followByProgress();
+```
+
+Then every path (in autos, after a wait or pickup, after a divert, and with the teleop buttons) is followed by how far along it the robot actually is:
+
+- The robot aims for the part of the path it has reached, and drives at the speed the path has there. After a bump, it carries on from where it is.
+- Event markers run when the robot passes them, not when the clock says.
+- A path ends when the robot is at its end (within 5 cm and 3 degrees). A slow robot just takes longer.
+- If the robot stops moving before the end for 2 seconds (for example it is pinned), the path gives up so the auto carries on.
+
+Your PID values and paths don't change. To set your own tolerances: `ReactivePathing.followByProgress(positionMeters, rotationDegrees, stuckSeconds)`. `ReactivePathing.followByTime()` turns it back off. Driving to a spot with pathfinding still uses PathPlanner's pathfinder, which already replans from where the robot is.
 
 ### Other things you can use
 

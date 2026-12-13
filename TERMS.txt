@@ -1,11 +1,11 @@
-PATHPLANNER BACKUP PATHS - TERMS OF USE
+MERCURIAL - TERMS OF USE
 
 Made by Aaryan Roy on FRC Team 1089 (Mercury).
 
-Please read these terms. You must accept them to install and use PathPlanner Backup Paths.
+Please read these terms. You must accept them to install and use Mercurial.
 
 1. What this is
-PathPlanner Backup Paths is a free, unofficial version of PathPlanner for the FIRST Robotics Competition. It adds backup paths: regions on a path that react to robots and game pieces during autonomous. It is based on PathPlanner by Michael Jansen and contributors. It is not made by, endorsed by, or supported by the PathPlanner project, FIRST, or any FRC sponsor.
+Mercurial is a free, unofficial version of PathPlanner for the FIRST Robotics Competition. It adds backup paths: regions on a path that react to robots and game pieces during autonomous. It is based on PathPlanner by Michael Jansen and contributors. It is not made by, endorsed by, or supported by the PathPlanner project, FIRST, or any FRC sponsor.
 
 2. Use at your own risk
 This software plans paths that make a real robot move by itself. You are responsible for how your robot behaves. Test new or changed paths and backup paths at low speed, in a safe space, with someone ready to disable the robot. Follow your team's safety rules, the FRC game manual, and event rules. The author and FRC Team 1089 are not responsible for any damage, injury, penalty or lost match that comes from using this software.
@@ -27,7 +27,7 @@ These terms may be updated in a future version. If you install or update to that
 MIT License
 
 Copyright (c) 2022 Michael Jansen
-Copyright (c) 2026 Aaryan Roy (PathPlanner Backup Paths changes)
+Copyright (c) 2026 Aaryan Roy (Mercurial changes)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

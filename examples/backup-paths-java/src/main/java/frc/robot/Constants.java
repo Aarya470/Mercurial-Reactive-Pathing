@@ -27,6 +27,10 @@ public final class Constants {
         public static final int BLUE_ROBOT_CLASS = 2;
     }
 
+    public static final class AUTO {
+        public static final boolean FOLLOW_BY_PROGRESS = true;
+    }
+
     public static final class TELEOP {
         public static final double MAX_SPEED = 3.0;
         public static final double MAX_ACCELERATION = 3.0;

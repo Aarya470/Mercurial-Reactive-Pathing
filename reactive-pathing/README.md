@@ -1,6 +1,6 @@
 # Reactive Autonomous Pathing
 
-The robot-side library for [PathPlanner Backup Paths](../README.md). It makes PathPlanner autos react to the regions you draw in the app: waiting for or diverting around robots, and picking up game pieces.
+The robot-side library for [Mercurial](../README.md). It makes PathPlanner autos react to the regions you draw in the app: waiting for or diverting around robots, and picking up game pieces.
 
 It builds on the official [PathplannerLib](https://pathplanner.dev) and uses cameras from [Robot Detection](https://github.com/Aarya470/FRC-Robot-Vision). Setup is in the main [README](../README.md#set-up-the-robot-code-java).
 
@@ -12,6 +12,11 @@ It builds on the official [PathplannerLib](https://pathplanner.dev) and uses cam
 | `ReactivePathCommand.java` | Follows a path with regions, one step at a time: following the path, waiting for a robot, picking up, going back to the path, diverting. |
 | `Region.java` | One region, and reading the regions the app saves in `.path` files (PathplannerLib ignores that part of the file) |
 | `PathTools.java` | Path helpers: "the rest of a path" from a point partway along it, mirroring, the rotation along a path, inside a zone |
+| `FollowPathByProgressCommand.java` | Follows a path by how far along it the robot is instead of by time, when `followByProgress()` is on |
+| `DriverCommand.java` | Wraps the teleop buttons: stops the robot when they start or are cut short, and ends them when the driver moves a stick |
+| `AvoidRobotsCommand.java` | Gives robots the camera sees to PathPlanner's pathfinder as obstacles while driving to a spot |
+| `PathfindOrStraightCommand.java` | Drives to a spot with pathfinding, or a short straight path when it is very close or the pathfinder finds no route |
+| `PickUpClosestCommand.java` | The teleop pickup button: drives to the closest game piece with the intake on until it is in |
 
 ## Build and test
 

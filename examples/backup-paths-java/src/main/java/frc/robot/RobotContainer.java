@@ -22,6 +22,7 @@ import edu.wpi.first.wpilibj2.command.RunCommand;
 import edu.wpi.first.wpilibj2.command.SequentialCommandGroup;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
+import frc.robot.Constants.AUTO;
 import frc.robot.Constants.CAMERAS;
 import frc.robot.Constants.SWERVE;
 import frc.robot.Constants.TELEOP;
@@ -60,6 +61,9 @@ public class RobotContainer {
     }
 
     private void configureRegions() {
+        if (AUTO.FOLLOW_BY_PROGRESS) {
+            ReactivePathing.followByProgress();
+        }
         ReactivePathing.watchForRobots(robotCamera);
 
         SmartDashboard.putBoolean("React to cameras", true);

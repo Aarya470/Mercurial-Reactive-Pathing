@@ -22,7 +22,7 @@ class _UpdateCardState extends State<UpdateCard> with TickerProviderStateMixin {
   late Animation<Offset> _offsetAnimation;
   bool _visibile = false;
   final String _releaseURL =
-      'https://github.com/Aarya470/pathplanner-backup-reactive-autos-paths/releases/latest';
+      'https://github.com/Aarya470/Mercurial-Reactive-Pathing/releases/latest';
 
   @override
   void initState() {
@@ -166,7 +166,7 @@ class _InstallUpdateDialogState extends State<_InstallUpdateDialog> {
       if (!mounted) return;
       setState(() {
         _progress = null;
-        _status = 'Installing. PathPlanner Backup Paths will close and reopen.';
+        _status = 'Installing. Mercurial will close and reopen.';
       });
       await Future.delayed(const Duration(seconds: 1));
       await AppUpdater.installAndExit(installer);

@@ -39,18 +39,15 @@ public abstract class SimulatedRobotTest extends WpilibTest {
     static class SimDrive extends SubsystemBase {
         Pose2d pose = new Pose2d(2, 4, Rotation2d.kZero);
         ChassisSpeeds speeds = new ChassisSpeeds();
+        double speedScale = 1.0;
 
         void drive(ChassisSpeeds robotRelative) {
             speeds = robotRelative;
         }
 
         void step(double seconds) {
-            pose =
-                    pose.exp(
-                            new Twist2d(
-                                    speeds.vxMetersPerSecond * seconds,
-                                    speeds.vyMetersPerSecond * seconds,
-                                    speeds.omegaRadiansPerSecond * seconds));
+            double moved = seconds * speedScale;
+            pose = pose.exp(new Twist2d(speeds.vxMetersPerSecond * moved, speeds.vyMetersPerSecond * moved, speeds.omegaRadiansPerSecond * moved));
         }
     }
 

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Read the Flutter version (official PathPlanner's, kept up to date by upstream-sync)
-        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+        run: echo "FLUTTER_VERSION=$(tr -d '\r\n ' < .flutter-version)" >> "$GITHUB_ENV"
 
       - uses: subosito/flutter-action@v2
         with:

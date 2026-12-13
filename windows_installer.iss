@@ -1,7 +1,7 @@
-#define MyAppName "PathPlanner Backup Paths"
-#define MyAppFolderName "PathPlannerBackupPaths"
+#define MyAppName "Mercurial"
+#define MyAppFolderName "Mercurial"
 #define MyAppPublisher "Aaryan Roy (FRC Team 1089)"
-#define MyAppURL "https://github.com/Aarya470/pathplanner-backup-reactive-autos-paths/"
+#define MyAppURL "https://github.com/Aarya470/Mercurial-Reactive-Pathing/"
 #define MyAppExeName "pathplanner.exe"
 #define AppVersionName GetStringFileInfo('build\windows\x64\runner\Release\pathplanner.exe', 'ProductVersion')
 #define ApplicationVersion GetVersionNumbersString('build\windows\x64\runner\Release\pathplanner.exe')
@@ -36,7 +36,7 @@ PrivilegesRequired=lowest
 CloseApplications=force
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=build\windows\x64\installer
-OutputBaseFilename=pathplanner-backup-reactive-autos-paths-setup
+OutputBaseFilename=Mercurial-setup
 SetupIconFile=windows\icon.ico
 Compression=lzma
 SolidCompression=yes

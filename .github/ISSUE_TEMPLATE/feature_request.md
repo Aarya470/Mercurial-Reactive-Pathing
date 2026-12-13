@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for PathPlanner Backup Paths
+about: Suggest an idea for Mercurial
 title: ''
 labels: enhancement
 assignees: ''

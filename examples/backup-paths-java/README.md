@@ -1,4 +1,4 @@
-# Example robot project: PathPlanner Backup Paths
+# Example robot project: Mercurial
 
 A small swerve robot (it runs in the simulator) that shows the whole setup:
 
@@ -15,7 +15,7 @@ The paths:
 
 1. Open this folder in WPILib VS Code (2026).
 2. Run **WPILib: Simulate Robot Code**, or deploy it to a robot after setting your team number in `.wpilib/wpilib_preferences.json`.
-3. Open the paths in **PathPlanner Backup Paths**. Click a region on the right to see its part of the path in yellow, and drag the 4 orange dots to reshape a pickup zone.
+3. Open the paths in **Mercurial**. Click a region on the right to see its part of the path in yellow, and drag the 4 orange dots to reshape a pickup zone.
 4. Run `Example Auto` from the dashboard.
 
 The dashboard shows:
@@ -38,7 +38,7 @@ The dashboard shows:
    ```
    https://3015rangerrobotics.github.io/pathplannerlib/PathplannerLib.json
    https://aarya470.github.io/FRC-Robot-Vision/RobotDetection.json
-   https://aarya470.github.io/pathplanner-backup-reactive-autos-paths/ReactiveAutonomousPathing.json
+   https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json
    ```
    For PhotonVision cameras, also install PhotonLib. Its version must match PhotonVision on your coprocessor (this example uses `v2026.3.4`). For Limelights, you don't need it.
 2. Change `AutoBuilder.configure(...)` to `ReactivePathing.configure(...)`. Keep the arguments.

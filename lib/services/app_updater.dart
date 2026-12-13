@@ -26,7 +26,7 @@ class AppUpdater {
       }
       final total = response.contentLength ?? 0;
       final file = File(join(Directory.systemTemp.path,
-          'PathPlannerBackupPaths-update-setup.exe'));
+          'Mercurial-update-setup.exe'));
       final sink = file.openWrite();
       int received = 0;
       await for (final chunk in response.stream) {

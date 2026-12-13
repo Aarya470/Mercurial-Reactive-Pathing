@@ -63,7 +63,7 @@ jobs:
 
       - name: Read the Flutter version
         if: steps.apply.outputs.result == 'applied'
-        run: echo "FLUTTER_VERSION=$(cat .flutter-version)" >> "$GITHUB_ENV"
+        run: echo "FLUTTER_VERSION=$(tr -d '\r\n ' < .flutter-version)" >> "$GITHUB_ENV"
 
       - uses: subosito/flutter-action@v2
         if: steps.apply.outputs.result == 'applied'

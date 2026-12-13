@@ -10,7 +10,7 @@ import 'package:http/http.dart' as http;
 class UpdateChecker {
   final GitHub _github;
   static const String _jsonURL =
-      'https://aarya470.github.io/pathplanner-backup-reactive-autos-paths/ReactiveAutonomousPathing.json';
+      'https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json';
 
   UpdateChecker() : _github = GitHub();
 
@@ -18,7 +18,7 @@ class UpdateChecker {
     try {
       Release latestRelease = await _github.repositories.getLatestRelease(
           RepositorySlug(
-              'Aarya470', 'pathplanner-backup-reactive-autos-paths'));
+              'Aarya470', 'Mercurial-Reactive-Pathing'));
       String latestVersion = latestRelease.tagName!.substring(1);
 
       Log.verbose(
@@ -43,7 +43,7 @@ class UpdateChecker {
     try {
       Release latestRelease = await _github.repositories.getLatestRelease(
           RepositorySlug(
-              'Aarya470', 'pathplanner-backup-reactive-autos-paths'));
+              'Aarya470', 'Mercurial-Reactive-Pathing'));
       for (ReleaseAsset asset in latestRelease.assets ?? []) {
         if ((asset.name ?? '').endsWith('-Windows-setup.exe')) {
           return asset.browserDownloadUrl;

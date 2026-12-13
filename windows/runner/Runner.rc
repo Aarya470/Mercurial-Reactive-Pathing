@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "io.github.aarya470" "\0"
-            VALUE "FileDescription", "PathPlanner Backup Paths" "\0"
+            VALUE "FileDescription", "Mercurial" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "pathplanner" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2022 Michael Jansen. All rights reserved." "\0"
             VALUE "OriginalFilename", "pathplanner.exe" "\0"
-            VALUE "ProductName", "PathPlanner Backup Paths" "\0"
+            VALUE "ProductName", "Mercurial" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

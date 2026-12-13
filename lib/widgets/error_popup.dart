@@ -12,7 +12,7 @@ class ErrorPopup extends StatelessWidget {
   late final Color _teamColor;
 
   static const String _reportURL =
-      'https://github.com/Aarya470/pathplanner-backup-reactive-autos-paths/issues/new?assignees=&labels=bug&projects=&template=bug_report.md&title=';
+      'https://github.com/Aarya470/Mercurial-Reactive-Pathing/issues/new?assignees=&labels=bug&projects=&template=bug_report.md&title=';
 
   ErrorPopup({
     super.key,

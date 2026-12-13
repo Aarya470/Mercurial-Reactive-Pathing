@@ -2,6 +2,14 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
+## 2.5.0
+
+- **PathPlanner Backup Paths is now Mercurial.** The app, its downloads and the GitHub page (github.com/Aarya470/Mercurial-Reactive-Pathing) use the new name. The robot library keeps its name, Reactive Autonomous Pathing, so robot code doesn't change. The library's new link is `https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json`; the old link still works and offers this version.
+- Fixed: the Windows download didn't build for 2.4.0, so 2.4.0 was never released. Its changes are in this version.
+- Fixed: when two versions were released at once, the older one could replace the newer one on the library site, so the site offered 2.2.1 instead of 2.3.0. Now an older release never replaces a newer one.
+- New: `ReactivePathing.followByProgress()` follows every path by how far along it the robot is, instead of by time. After a bump or with a slow robot, it carries on from where it is instead of chasing a point that moved on; event markers run when the robot passes them; and a path only ends when the robot is at its end. If the robot stops moving before the end for 2 seconds, the path gives up so the auto carries on. Paths and PID values don't change. `followByTime()` (the default) is the same as before.
+- The example robot project follows by progress.
+
 ## 2.4.0
 
 - The robot library, Robot Detection and the example robot project are rewritten in the same simple style as FRC Team 1089's robot code: 4-space indents, plain `if`/`else` instead of `? :`, `new SequentialCommandGroup(...)` and the other command classes instead of `Commands.` shortcuts, loops instead of `removeIf`, and fewer comments. Nothing a team calls has changed, and every test still passes.
