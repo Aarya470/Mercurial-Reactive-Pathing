@@ -1,13 +1,13 @@
 {
     "fileName": "ReactiveAutonomousPathing.json",
     "name": "ReactiveAutonomousPathing",
-    "version": "2.2.1",
+    "version": "2.6.0",
     "uuid": "592248b3-9c0a-4ccc-adf7-10f6f0189a04",
     "frcYear": "2026",
     "mavenUrls": [
-        "https://aarya470.github.io/pathplanner-backup-reactive-autos-paths/repo"
+        "https://aarya470.github.io/Mercurial-Reactive-Pathing/repo"
     ],
-    "jsonUrl": "https://aarya470.github.io/pathplanner-backup-reactive-autos-paths/ReactiveAutonomousPathing.json",
+    "jsonUrl": "https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.json",
     "requires": [
         {
             "uuid": "1b42324f-17c6-4875-8e77-1c312bc8c786",
@@ -33,7 +33,7 @@
         {
             "groupId": "io.github.aarya470",
             "artifactId": "ReactiveAutonomousPathing-java",
-            "version": "2.2.1"
+            "version": "2.6.0"
         }
     ],
     "jniDependencies": [],
