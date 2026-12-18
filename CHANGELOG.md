@@ -2,6 +2,10 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
+## 2.6.1
+
+- Fixed: a new divert path could start facing the wrong way, often turned 180 degrees. It took the direction the main path travels instead of the way the robot faces there. Now it starts facing the same way the robot faces at the end of the region, including on paths with no rotation targets.
+
 ## 2.6.0
 
 - **2.5.0 never came out**, so everything in its notes below is in this version too: the new name (Mercurial), following paths by progress, and the release fixes.

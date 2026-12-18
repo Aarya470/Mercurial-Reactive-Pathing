@@ -169,20 +169,23 @@ class _SplitPathEditorState extends State<SplitPathEditor>
   /// Rotation the main path has at a position: its nearest rotation target, or the direction of travel
   Rotation2d _mainRotationAtPos(num pos) {
     final PathPlannerPath main = widget.path;
-    if (main.rotationTargets.isNotEmpty) {
-      RotationTarget nearest = main.rotationTargets.first;
-      for (final t in main.rotationTargets) {
-        if ((t.waypointRelativePos - pos).abs() < (nearest.waypointRelativePos - pos).abs()) {
-          nearest = t;
-        }
+    final num last = max(main.waypoints.length - 1, 0);
+    final List<RotationTarget> keys = [RotationTarget(0, main.idealStartingState.rotation)];
+    final List<RotationTarget> targets = List.of(main.rotationTargets)
+      ..sort((a, b) => a.waypointRelativePos.compareTo(b.waypointRelativePos));
+    keys.addAll(targets);
+    keys.add(RotationTarget(last, main.goalEndState.rotation));
+
+    for (int i = 0; i < keys.length - 1; i++) {
+      final RotationTarget a = keys[i];
+      final RotationTarget b = keys[i + 1];
+      if (pos <= b.waypointRelativePos) {
+        final num span = b.waypointRelativePos - a.waypointRelativePos;
+        if (span <= 0) return b.rotation;
+        return a.rotation.interpolate(b.rotation, (pos - a.waypointRelativePos) / span);
       }
-      return nearest.rotation;
     }
-    final Translation2d a = main.samplePath(pos);
-    final Translation2d b = main.samplePath(pos + 0.05);
-    final Translation2d d = b - a;
-    if (d.x == 0 && d.y == 0) return const Rotation2d();
-    return Rotation2d.fromDegrees(atan2(d.y.toDouble(), d.x.toDouble()) * 180 / pi);
+    return keys.last.rotation;
   }
 
   /// Put the green start at the end of the region's yellow line, with the main path's rotation.
@@ -199,7 +202,9 @@ class _SplitPathEditorState extends State<SplitPathEditor>
       _moveWaypoint(divert.waypoints.first, at);
     }
     divert.rotationTargets.removeWhere((t) => t.waypointRelativePos == 0);
-    divert.rotationTargets.add(RotationTarget(0, _mainRotationAtPos(region.endPos)));
+    final Rotation2d startRotation = _mainRotationAtPos(region.endPos);
+    divert.rotationTargets.add(RotationTarget(0, startRotation));
+    divert.idealStartingState.rotation = startRotation;
     divert.generateAndSavePath();
   }
 
