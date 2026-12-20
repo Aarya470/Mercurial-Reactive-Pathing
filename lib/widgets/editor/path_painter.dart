@@ -185,7 +185,7 @@ class PathPainter extends CustomPainter {
         if (pause != null && pause.blockTimeoutSec != null) {
           canvas.drawCircle(
               PathPainterUtil.pointToPixelOffset(
-                  paths[i].samplePath(pause.startPos), scale, fieldImage),
+                  paths[i].samplePath(pause.endPos), scale, fieldImage),
               8,
               Paint()..color = Colors.yellow);
         }
@@ -660,7 +660,7 @@ class PathPainter extends CustomPainter {
     if (region.blockTimeoutSec != null) {
       canvas.drawCircle(
           PathPainterUtil.pointToPixelOffset(
-              path.samplePath(region.startPos), scale, fieldImage),
+              path.samplePath(region.endPos), scale, fieldImage),
           8,
           Paint()..color = Colors.yellow);
     }

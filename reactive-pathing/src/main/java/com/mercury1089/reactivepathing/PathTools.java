@@ -2,6 +2,7 @@ package com.mercury1089.reactivepathing;
 
 import com.pathplanner.lib.path.ConstraintsZone;
 import com.pathplanner.lib.path.EventMarker;
+import com.pathplanner.lib.path.PathConstraints;
 import com.pathplanner.lib.path.PathPlannerPath;
 import com.pathplanner.lib.path.PathPoint;
 import com.pathplanner.lib.path.PointTowardsZone;
@@ -115,6 +116,102 @@ class PathTools {
 
     private static Translation2d lerp(Translation2d a, Translation2d b, double t) {
         return a.interpolate(b, t);
+    }
+
+    // the exact spot on the path at this pos (the same curve math PathPlanner uses)
+    static Translation2d pointAt(PathPlannerPath path, double pos) {
+        List<Waypoint> waypoints = path.getWaypoints();
+        double clamped = Math.max(0.0, Math.min(pos, waypoints.size() - 1.0));
+        int seg = (int) Math.floor(clamped);
+        if (seg >= waypoints.size() - 1) {
+            seg = waypoints.size() - 2;
+        }
+        double t = clamped - seg;
+        Translation2d p0 = waypoints.get(seg).anchor();
+        Translation2d p1 = waypoints.get(seg).nextControl();
+        Translation2d p2 = waypoints.get(seg + 1).prevControl();
+        Translation2d p3 = waypoints.get(seg + 1).anchor();
+        Translation2d p012 = lerp(lerp(p0, p1, t), lerp(p1, p2, t), t);
+        Translation2d p123 = lerp(lerp(p1, p2, t), lerp(p2, p3, t), t);
+        return lerp(p012, p123, t);
+    }
+
+    // the path from startPos to endPos as a line of short straight pieces (every "step" of pos,
+    // plus the exact ends). PathPlanner's own points can be far apart on straight bits, so we make our own
+    static List<Translation2d> lineAlong(PathPlannerPath path, double startPos, double endPos, double step) {
+        List<Translation2d> line = new ArrayList<>();
+        double pos = startPos;
+        while (pos < endPos) {
+            line.add(pointAt(path, pos));
+            pos += step;
+        }
+        line.add(pointAt(path, endPos));
+        return line;
+    }
+
+    // how far the point is from the straight piece between a and b
+    static double distanceToSegment(Translation2d a, Translation2d b, Translation2d point) {
+        Translation2d piece = b.minus(a);
+        double lengthSquared = piece.getX() * piece.getX() + piece.getY() * piece.getY();
+        if (lengthSquared < 1e-12) {
+            return point.getDistance(a);
+        }
+        Translation2d toPoint = point.minus(a);
+        double fraction = (toPoint.getX() * piece.getX() + toPoint.getY() * piece.getY()) / lengthSquared;
+        fraction = Math.max(0.0, Math.min(1.0, fraction));
+        return point.getDistance(a.plus(piece.times(fraction)));
+    }
+
+    // a rotation target right at the start (pos 0) makes PathPlanner divide by zero, and the robot
+    // swings toward 0 degrees as the path starts. if the path has an ideal starting rotation (which
+    // is the start rotation anyway), give back a copy without that target. otherwise the same path
+    static PathPlannerPath withoutStartRotationTarget(PathPlannerPath path) {
+        if (path.getIdealStartingState() == null) {
+            return path;
+        }
+        List<RotationTarget> kept = new ArrayList<>();
+        for (RotationTarget target : path.getRotationTargets()) {
+            if (Math.abs(target.position()) >= 1e-6) {
+                kept.add(target);
+            }
+        }
+        if (kept.size() == path.getRotationTargets().size()) {
+            return path;
+        }
+        PathPlannerPath copy = new PathPlannerPath(path.getWaypoints(), kept, path.getPointTowardsZones(), path.getConstraintZones(),
+                path.getEventMarkers(), path.getGlobalConstraints(), path.getIdealStartingState(), path.getGoalEndState(), path.isReversed());
+        copy.name = path.name;
+        copy.preventFlipping = path.preventFlipping;
+        return copy;
+    }
+
+    // the limits to use for driving around between startPos and endPos (like a pickup): the
+    // slowest of every speed zone that touches that stretch, or the path's own limits if none do
+    static PathConstraints slowestConstraints(PathPlannerPath path, double startPos, double endPos) {
+        PathConstraints slowest = null;
+        for (ConstraintsZone zone : path.getConstraintZones()) {
+            boolean overlaps = zone.minPosition() <= endPos && zone.maxPosition() >= startPos;
+            if (!overlaps) {
+                continue;
+            }
+            PathConstraints c = ReactivePathing.realLimits(zone.constraints());
+            if (slowest == null) {
+                slowest = c;
+            } else {
+                slowest = new PathConstraints(
+                        Math.min(slowest.maxVelocityMPS(), c.maxVelocityMPS()),
+                        Math.min(slowest.maxAccelerationMPSSq(), c.maxAccelerationMPSSq()),
+                        Math.min(slowest.maxAngularVelocityRadPerSec(), c.maxAngularVelocityRadPerSec()),
+                        Math.min(slowest.maxAngularAccelerationRadPerSecSq(), c.maxAngularAccelerationRadPerSecSq()),
+                        slowest.nominalVoltageVolts(),
+                        slowest.unlimited() && c.unlimited());
+            }
+        }
+        // "Unlimited" -> the robot's real top speed (realLimits), so the trajectory and the speed limit agree
+        if (slowest == null) {
+            return ReactivePathing.realLimits(path.getGlobalConstraints());
+        }
+        return slowest;
     }
 
     // flip a point top-to-bottom on the field

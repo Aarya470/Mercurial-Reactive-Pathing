@@ -3,10 +3,10 @@ package com.mercury1089.reactivepathing;
 import com.mercury1089.detection.Camera;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.commands.FollowPathCommand;
-import com.pathplanner.lib.commands.PathfindThenFollowPath;
 import com.pathplanner.lib.commands.PathfindingCommand;
 import com.pathplanner.lib.config.RobotConfig;
 import com.pathplanner.lib.controllers.PathFollowingController;
+import com.pathplanner.lib.path.ConstraintsZone;
 import com.pathplanner.lib.path.PathConstraints;
 import com.pathplanner.lib.path.PathPlannerPath;
 import com.pathplanner.lib.pathfinding.Pathfinding;
@@ -21,12 +21,15 @@ import edu.wpi.first.wpilibj2.command.DeferredCommand;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.SequentialCommandGroup;
 import edu.wpi.first.wpilibj2.command.Subsystem;
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -40,6 +43,9 @@ import java.util.function.Supplier;
 // This is the "front door". Everything a team calls is in here.
 // It just saves the team's setup in the static fields below, and the other files read them.
 public class ReactivePathing {
+    static final String NOT_CONFIGURED = "Reactive Pathing: ReactivePathing.configure(...) was not called or failed "
+            + "(check the robot config in PathPlanner settings). This command will do nothing.";
+
     // the drivetrain stuff, from configure(...)
     static Supplier<Pose2d> robotPose = null;
     static Supplier<ChassisSpeeds> robotSpeeds = null;
@@ -81,6 +87,12 @@ public class ReactivePathing {
             RobotConfig robotConfig,
             BooleanSupplier shouldFlipPath,
             Subsystem... driveRequirements) {
+        // without a robot config nothing can drive, so stop before saving half the setup
+        if (robotConfig == null) {
+            DriverStation.reportError("Reactive Pathing: configure(...) got no RobotConfig, so paths won't run. "
+                    + "Check the robot config in PathPlanner settings (RobotConfig.fromGUISettings() probably failed).", false);
+            return;
+        }
         ReactivePathing.robotPose = poseSupplier;
         ReactivePathing.robotSpeeds = robotRelativeSpeedsSupplier;
         ReactivePathing.drive = output;
@@ -92,9 +104,57 @@ public class ReactivePathing {
 
         Pathfinding.ensureInitialized();
 
-        // tell PathPlanner to ask us for every path command. paths with regions get our
+        // set up AutoBuilder normally first, so AutoBuilder.pathfindToPose(...) and friends keep working
+        AutoBuilder.configure(poseSupplier, resetPose, robotRelativeSpeedsSupplier, output, controller, robotConfig, shouldFlipPath,
+                driveRequirements);
+        // then tell PathPlanner to ask us for every path command. paths with regions get our
         // ReactivePathCommand, everything else gets a normal path follower
-        AutoBuilder.configureCustom((path) -> commandForPath(path), poseSupplier, resetPose, shouldFlipPath, robotConfig.isHolonomic);
+        if (!useOurPathCommands()) {
+            // couldn't swap it in (a newer PathPlannerLib?), so do it the official way. that turns
+            // off AutoBuilder's pathfinding, but ReactivePathing.pathfindToPose(...) still works
+            AutoBuilder.resetForTesting();
+            AutoBuilder.configureCustom((path) -> commandForPath(path), poseSupplier, resetPose, shouldFlipPath, robotConfig.isHolonomic);
+            DriverStation.reportWarning("Reactive Pathing: AutoBuilder.pathfindToPose(...) won't work, use ReactivePathing.pathfindToPose(...) instead", false);
+        }
+    }
+
+    // AutoBuilder has no way to change its commands after configure(...), and configureCustom(...)
+    // turns pathfinding off. so we set its 3 command makers ourselves, so paths keep their regions
+    // and everything gets the speed limit. (checked against PathPlannerLib 2026.1.2:
+    // AutoBuilder.globals.pathFollowingCommandBuilder / pathfindToPoseCommandBuilder /
+    // pathfindThenFollowPathCommandBuilder)
+    private static boolean useOurPathCommands() {
+        try {
+            Field globalsField = AutoBuilder.class.getDeclaredField("globals");
+            globalsField.setAccessible(true);
+            Object globals = globalsField.get(null);
+
+            Function<PathPlannerPath, Command> followPath = (path) -> commandForPath(path);
+            AutoBuilder.TriFunction<Pose2d, PathConstraints, Double, Command> pathfindToPose =
+                    (pose, constraints, endSpeed) -> plainPathfindToPose(pose, constraints, endSpeed);
+            BiFunction<PathPlannerPath, PathConstraints, Command> pathfindThenFollowPath =
+                    (path, constraints) -> pathfindThenFollowWithRegions(path, constraints);
+
+            setField(globals, "pathFollowingCommandBuilder", followPath);
+            setField(globals, "pathfindToPoseCommandBuilder", pathfindToPose);
+            setField(globals, "pathfindThenFollowPathCommandBuilder", pathfindThenFollowPath);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static void setField(Object object, String name, Object value) throws ReflectiveOperationException {
+        Field field = object.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(object, value);
+    }
+
+    // AutoBuilder.pathfindThenFollowPath(...): drive to the start of the path (stopping there),
+    // then drive the path with its regions. the start is worked out when it runs, for the alliance
+    static Command pathfindThenFollowWithRegions(PathPlannerPath path, PathConstraints constraints) {
+        Command getToTheStart = new DeferredCommand(() -> new PathfindOrStraightCommand(startOf(path), constraints, 0.0), Set.of(driveSubsystems));
+        return new SequentialCommandGroup(getToTheStart, commandForPath(path));
     }
 
     /** Same thing, for drivetrains that don't use feedforwards. */
@@ -199,7 +259,9 @@ public class ReactivePathing {
 
     /** Same thing, but arriving at this speed (m/s). */
     public static Command pathfindToPose(Pose2d pose, PathConstraints constraints, double endSpeed) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         return new DriverCommand(driveAroundRobots(pose, constraints, endSpeed));
     }
 
@@ -210,7 +272,9 @@ public class ReactivePathing {
 
     /** Same thing, but arriving at this speed (m/s). */
     public static Command pathfindToPoseFlipped(Pose2d bluePose, PathConstraints constraints, double endSpeed) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         return new DriverCommand(new DeferredCommand(() -> driveAroundRobots(flipIfRed(bluePose), constraints, endSpeed), Set.of(driveSubsystems)));
     }
 
@@ -219,14 +283,18 @@ public class ReactivePathing {
      * like in auto.
      */
     public static Command pathfindThenFollowPath(PathPlannerPath path, PathConstraints constraints) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         Command getToTheStart = new DeferredCommand(() -> driveAroundRobots(startOf(path), constraints, 0.0), Set.of(driveSubsystems));
         return new DriverCommand(new SequentialCommandGroup(getToTheStart, commandForPath(path)));
     }
 
     /** Same thing, using the path's name from the app, like "Score". */
     public static Command pathfindThenFollowPath(String pathName, PathConstraints constraints) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         try {
             return pathfindThenFollowPath(PathPlannerPath.fromPathFile(pathName), constraints);
         } catch (Exception e) {
@@ -242,7 +310,9 @@ public class ReactivePathing {
      * @param maxSpeed top speed, in m/s
      */
     public static Command pickUpClosestGamePiece(double maxSpeed) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         // guess where the intake is: the edge of the robot (farthest wheel) plus 20 cm
         double farthest = 0;
         for (Translation2d module : robotConfig.moduleLocations) {
@@ -257,7 +327,9 @@ public class ReactivePathing {
 
     /** Same thing, saying how far from the middle of the robot the intake grabs (meters). */
     public static Command pickUpClosestGamePiece(double maxSpeed, double arriveDistance) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         if (gamePieceCamera == null) {
             DriverStation.reportError("Reactive Pathing: call pickUpGamePieces(...) before pickUpClosestGamePiece(...)", false);
             return new InstantCommand();
@@ -269,12 +341,11 @@ public class ReactivePathing {
 
     // pathfind with no robot dodging (used inside ReactivePathCommand)
     static Command plainPathfindToPose(Pose2d pose, PathConstraints constraints, double endSpeed) {
-        checkConfigured();
-        return new PathfindingCommand(pose, constraints, endSpeed, robotPose, robotSpeeds, drive, controller, robotConfig, driveSubsystems);
-    }
-
-    static Command plainPathfindToPoseFlipped(Pose2d bluePose, PathConstraints constraints) {
-        return new DeferredCommand(() -> plainPathfindToPose(flipIfRed(bluePose), constraints, 0.0), Set.of(driveSubsystems));
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
+        return new PathfindingCommand(pose, constraints, endSpeed, robotPose, robotSpeeds, driveLimitedTo(constraints), controller, robotConfig,
+                driveSubsystems);
     }
 
     // pathfind that also dodges robots the camera sees
@@ -282,14 +353,16 @@ public class ReactivePathing {
         return new AvoidRobotsCommand(new PathfindOrStraightCommand(pose, constraints, endSpeed), pose.getTranslation());
     }
 
-    // get to the start of a path, then drive it (used for backup paths)
+    // get to the start of a path, then drive it (used for backup paths). we drive to where the path
+    // starts, facing the way it starts, and stop there, so the path starts like it was drawn.
+    // (PathPlanner's own version aims at the path's END rotation and skips the drive when it's
+    // within 0.5 m, so the follower would start off the path)
     static Command plainPathfindThenFollowPath(PathPlannerPath path, PathConstraints constraints) {
-        checkConfigured();
-        if (byProgress) {
-            Command getToTheStart = new PathfindingCommand(path, constraints, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
-            return new SequentialCommandGroup(getToTheStart, followPath(path));
+        if (!isConfigured()) {
+            return notConfiguredCommand();
         }
-        return new PathfindThenFollowPath(path, constraints, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
+        Command getToTheStart = new PathfindOrStraightCommand(startOf(path), constraints, 0.0);
+        return new SequentialCommandGroup(getToTheStart, followPath(path));
     }
 
     private static Pose2d flipIfRed(Pose2d bluePose) {
@@ -339,26 +412,113 @@ public class ReactivePathing {
                 region.divertPath.getIdealTrajectory(robotConfig);
             }
         }
-        return new ReactivePathCommand(path, regions);
+        return new ReactivePathCommand(PathTools.withoutStartRotationTarget(path), regions);
     }
 
     // a plain path follower, by time or by progress depending on the checkbox
     static Command followPath(PathPlannerPath path) {
-        checkConfigured();
+        if (!isConfigured()) {
+            return notConfiguredCommand();
+        }
         if (byProgress) {
             return new FollowPathByProgressCommand(path);
         }
-        return new FollowPathCommand(path, robotPose, robotSpeeds, drive, controller, robotConfig, shouldFlip, driveSubsystems);
+        return new FollowPathCommand(path, robotPose, robotSpeeds, driveLimitedToPath(path), controller, robotConfig, shouldFlip,
+                driveSubsystems);
     }
 
     static void stopDriving() {
+        if (drive == null || robotConfig == null) {
+            return;
+        }
         drive.accept(new ChassisSpeeds(), DriveFeedforwards.zeros(robotConfig.numModules));
     }
 
-    private static void checkConfigured() {
-        if (robotConfig == null) {
-            throw new IllegalStateException("Call ReactivePathing.configure(...) in RobotContainer before building any autos.");
+    // ---------------------------------------------------------------- the speed limit
+
+    // the team's drive, but never faster than these limits (plus a little room for the PID to
+    // correct). every path and pathfind this library runs drives through one of these, so a slow
+    // path stays slow even if the robot gets pushed off it
+    //
+    // the feedforwards are passed on as they are: they come from the planned trajectory, which
+    // already stays inside the limits. the limit only trims the PID's extra push, so there's
+    // nothing in them to scale down
+    static BiConsumer<ChassisSpeeds, DriveFeedforwards> driveLimitedTo(PathConstraints limits) {
+        return (speeds, feedforwards) -> drive.accept(limitSpeeds(speeds, limits), feedforwards);
+    }
+
+    // same, for following a path. the limit is read from the path every loop, because
+    // PathPlanner's hot reload changes the path while the robot code runs
+    static BiConsumer<ChassisSpeeds, DriveFeedforwards> driveLimitedToPath(PathPlannerPath path) {
+        return (speeds, feedforwards) -> drive.accept(limitSpeeds(speeds, fastestOf(path)), feedforwards);
+    }
+
+    static ChassisSpeeds limitSpeeds(ChassisSpeeds speeds, PathConstraints limits) {
+        limits = realLimits(limits);
+        double maxSpeed = withRoom(limits.maxVelocityMPS());
+        double maxTurn = withRoom(limits.maxAngularVelocityRadPerSec());
+        double vx = speeds.vxMetersPerSecond;
+        double vy = speeds.vyMetersPerSecond;
+        double omega = speeds.omegaRadiansPerSecond;
+        double speed = Math.hypot(vx, vy);
+        if (speed > maxSpeed) {
+            vx = vx * maxSpeed / speed;
+            vy = vy * maxSpeed / speed;
         }
+        if (Math.abs(omega) > maxTurn) {
+            omega = Math.copySign(maxTurn, omega);
+        }
+        return new ChassisSpeeds(vx, vy, omega);
+    }
+
+    // 10% over the limit, but at least 0.05 over (so really slow paths can still correct)
+    static double withRoom(double max) {
+        return Math.max(max * 1.1, max + 0.05);
+    }
+
+    // the fastest a path is allowed to go anywhere: its own limits, or a faster speed zone
+    static PathConstraints fastestOf(PathPlannerPath path) {
+        PathConstraints global = realLimits(path.getGlobalConstraints());
+        double maxSpeed = global.maxVelocityMPS();
+        double maxTurn = global.maxAngularVelocityRadPerSec();
+        for (ConstraintsZone zone : path.getConstraintZones()) {
+            PathConstraints zoneLimits = realLimits(zone.constraints());
+            maxSpeed = Math.max(maxSpeed, zoneLimits.maxVelocityMPS());
+            maxTurn = Math.max(maxTurn, zoneLimits.maxAngularVelocityRadPerSec());
+        }
+        return new PathConstraints(maxSpeed, global.maxAccelerationMPSSq(), maxTurn, global.maxAngularAccelerationRadPerSecSq());
+    }
+
+    // "Unlimited" limits (the box in PathPlanner) keep the numbers that were typed in before, but
+    // PathPlanner ignores them and goes as fast as the robot can. so swap in the robot's real top
+    // speed and turn rate (and no acceleration limit, like PathPlanner)
+    static PathConstraints realLimits(PathConstraints limits) {
+        if (!limits.unlimited() || robotConfig == null) {
+            return limits;
+        }
+        double topSpeed = robotConfig.moduleConfig.maxDriveVelocityMPS;
+        double farthestModule = 0;
+        for (Translation2d module : robotConfig.moduleLocations) {
+            farthestModule = Math.max(farthestModule, module.getNorm());
+        }
+        double topTurn = Double.POSITIVE_INFINITY;
+        if (farthestModule > 1e-6) {
+            topTurn = topSpeed / farthestModule;
+        }
+        return new PathConstraints(topSpeed, Double.POSITIVE_INFINITY, topTurn, Double.POSITIVE_INFINITY, limits.nominalVoltageVolts(), false);
+    }
+
+    // ---------------------------------------------------------------- not configured
+
+    static boolean isConfigured() {
+        return robotConfig != null;
+    }
+
+    // says what's wrong now (when the button or auto is made) and again every time it runs.
+    // it does nothing else, so a missing robot config can't crash RobotContainer
+    private static Command notConfiguredCommand() {
+        DriverStation.reportError(NOT_CONFIGURED, false);
+        return new InstantCommand(() -> DriverStation.reportError(NOT_CONFIGURED, false));
     }
 
     private static void warnIfNoClasses(Camera camera) {

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -87,6 +88,12 @@ public class Region {
             if (isMirrored(path, json)) {
                 regions = mirror(regions);
             }
+            // backup paths are drawn with this path, so they flip for red (or don't) the same way
+            for (Region region : regions) {
+                if (region.divertPath != null) {
+                    region.divertPath.preventFlipping = path.preventFlipping;
+                }
+            }
             return regions;
         } catch (Exception e) {
             DriverStation.reportWarning("Reactive Pathing: could not read the regions of " + path.name + ": " + e, false);
@@ -155,33 +162,113 @@ public class Region {
 
     // backup paths are saved right inside the region, so we build a path from that JSON.
     // (PathPlanner only has hotReload for this, so we make a dummy path and reload it)
+    @SuppressWarnings("unchecked")
     static PathPlannerPath pathFromJson(JSONObject json) {
+        // the app has been saving a rotation target right at the start (pos 0). PathPlanner divides
+        // by zero on that one and the robot swings toward 0 degrees as the path starts, so leave it
+        // out (the start rotation comes from the ideal starting state anyway)
+        JSONObject cleaned = new JSONObject();
+        cleaned.putAll(json);
+        JSONArray targets = new JSONArray();
+        for (Object target : listOf(json.get("rotationTargets"))) {
+            Object pos = ((JSONObject) target).get("waypointRelativePos");
+            boolean atTheStart = pos != null && Math.abs(number(pos)) < 1e-6;
+            if (!atTheStart) {
+                targets.add(target);
+            }
+        }
+        cleaned.put("rotationTargets", targets);
+
         List<Waypoint> waypoints = PathPlannerPath.waypointsFromPoses(new Pose2d(), new Pose2d(1, 0, Rotation2d.kZero));
         PathPlannerPath path = new PathPlannerPath(waypoints, new PathConstraints(1, 1, 1, 1), null, new GoalEndState(0, Rotation2d.kZero));
-        path.hotReload(json);
+        path.hotReload(cleaned);
         return path;
     }
 
     // true if the path in the auto is the file's path flipped top-to-bottom
     static boolean isMirrored(PathPlannerPath path, JSONObject pathJson) {
+        return isMirrored(path, pathJson, () -> loadedFromFile(path.name));
+    }
+
+    // asLoaded gives the path PathPlanner loaded from the file (or null if it can't be loaded)
+    static boolean isMirrored(PathPlannerPath path, JSONObject pathJson, Supplier<PathPlannerPath> asLoaded) {
+        // PathPlanner keeps one copy of each path file, and a normal auto drives that copy. a
+        // mirrored auto drives a new copy made by mirrorPath(). so any other copy = mirrored.
+        // (hot reload changes PathPlanner's copy in place, so comparing points to the file would break)
+        PathPlannerPath loaded = asLoaded.get();
+        if (loaded != null) {
+            return loaded != path;
+        }
+        // can't load it, so compare the path to the file instead
         JSONArray waypointsInFile = listOf(pathJson.get("waypoints"));
         if (waypointsInFile.size() != path.getWaypoints().size()) {
             return false;
         }
-        boolean allSame = true;
-        boolean allMirrored = true;
+        // every point and rotation saved in the file, next to the same one in the path
+        List<Translation2d> filePoints = new ArrayList<>();
+        List<Translation2d> pathPoints = new ArrayList<>();
         for (int i = 0; i < waypointsInFile.size(); i++) {
             JSONObject waypoint = (JSONObject) waypointsInFile.get(i);
-            Translation2d inFile = point((JSONObject) waypoint.get("anchor"));
-            Translation2d inPath = path.getWaypoints().get(i).anchor();
-            if (inPath.getDistance(inFile) > 1e-6) {
+            Waypoint inPath = path.getWaypoints().get(i);
+            filePoints.add(point((JSONObject) waypoint.get("anchor")));
+            pathPoints.add(inPath.anchor());
+            if (waypoint.get("prevControl") != null && inPath.prevControl() != null) {
+                filePoints.add(point((JSONObject) waypoint.get("prevControl")));
+                pathPoints.add(inPath.prevControl());
+            }
+            if (waypoint.get("nextControl") != null && inPath.nextControl() != null) {
+                filePoints.add(point((JSONObject) waypoint.get("nextControl")));
+                pathPoints.add(inPath.nextControl());
+            }
+        }
+        List<Rotation2d> fileRotations = new ArrayList<>();
+        List<Rotation2d> pathRotations = new ArrayList<>();
+        if (pathJson.get("goalEndState") instanceof JSONObject && path.getGoalEndState() != null) {
+            fileRotations.add(Rotation2d.fromDegrees(number(((JSONObject) pathJson.get("goalEndState")).get("rotation"))));
+            pathRotations.add(path.getGoalEndState().rotation());
+        }
+        if (pathJson.get("idealStartingState") instanceof JSONObject && path.getIdealStartingState() != null) {
+            fileRotations.add(Rotation2d.fromDegrees(number(((JSONObject) pathJson.get("idealStartingState")).get("rotation"))));
+            pathRotations.add(path.getIdealStartingState().rotation());
+        }
+        JSONArray targetsInFile = listOf(pathJson.get("rotationTargets"));
+        if (targetsInFile.size() == path.getRotationTargets().size()) {
+            for (int i = 0; i < targetsInFile.size(); i++) {
+                fileRotations.add(Rotation2d.fromDegrees(number(((JSONObject) targetsInFile.get(i)).get("rotationDegrees"))));
+                pathRotations.add(path.getRotationTargets().get(i).rotation());
+            }
+        }
+
+        boolean allSame = true;
+        boolean allMirrored = true;
+        for (int i = 0; i < filePoints.size(); i++) {
+            if (pathPoints.get(i).getDistance(filePoints.get(i)) > 1e-6) {
                 allSame = false;
             }
-            if (inPath.getDistance(PathTools.mirror(inFile)) > 1e-6) {
+            if (pathPoints.get(i).getDistance(PathTools.mirror(filePoints.get(i))) > 1e-6) {
                 allMirrored = false;
             }
         }
+        for (int i = 0; i < fileRotations.size(); i++) {
+            if (Math.abs(pathRotations.get(i).minus(fileRotations.get(i)).getRadians()) > 1e-6) {
+                allSame = false;
+            }
+            if (Math.abs(pathRotations.get(i).minus(fileRotations.get(i).unaryMinus()).getRadians()) > 1e-6) {
+                allMirrored = false;
+            }
+        }
+
+        // a path that looks the same both ways (right on the middle line) can't tell us, so keep it as drawn
         return allMirrored && !allSame;
+    }
+
+    // the path PathPlanner loaded from deploy (it keeps one copy of each), or null
+    private static PathPlannerPath loadedFromFile(String pathName) {
+        try {
+            return PathPlannerPath.fromPathFile(pathName);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // flips the zones and backup paths top-to-bottom

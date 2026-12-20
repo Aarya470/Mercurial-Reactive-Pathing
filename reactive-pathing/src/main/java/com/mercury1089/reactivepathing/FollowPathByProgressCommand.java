@@ -15,6 +15,7 @@ import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj2.command.Command;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 /** Follows a path by how far the robot has gotten along it, not by a clock. */
 // Normal PathPlanner: "it's been 1.2 seconds, so be HERE". If you get bumped you chase a point
@@ -35,6 +36,7 @@ class FollowPathByProgressCommand extends Command {
 
     private final PathPlannerPath originalPath;
     private final EventScheduler eventScheduler = new EventScheduler(); // runs the event markers
+    private final BiConsumer<ChassisSpeeds, DriveFeedforwards> drive; // the team's drive, kept under the path's speed limit
     private PathPlannerPath path; // flipped for red if needed
     private PathPlannerTrajectory trajectory;
     private List<PathPlannerTrajectoryState> states; // the trajectory as a list of little steps
@@ -47,6 +49,7 @@ class FollowPathByProgressCommand extends Command {
 
     FollowPathByProgressCommand(PathPlannerPath path) {
         originalPath = path;
+        drive = ReactivePathing.driveLimitedToPath(path);
         addRequirements(ReactivePathing.driveSubsystems);
         addRequirements(EventScheduler.getSchedulerRequirements(path));
     }
@@ -106,7 +109,7 @@ class FollowPathByProgressCommand extends Command {
         PathPlannerLogging.logTargetPose(target.pose);
         PPLibTelemetry.setVelocities(currentSpeed, target.linearVelocity, speeds.omegaRadiansPerSecond, targetSpeeds.omegaRadiansPerSecond);
 
-        ReactivePathing.drive.accept(targetSpeeds, target.feedforwards);
+        drive.accept(targetSpeeds, target.feedforwards);
         eventScheduler.execute(progress); // markers we've passed fire now
     }
 
@@ -136,7 +139,7 @@ class FollowPathByProgressCommand extends Command {
         PathPlannerAuto.setCurrentTrajectory(null);
         // stop, unless the path is supposed to end while still moving
         if (!interrupted && path.getGoalEndState().velocityMPS() < 0.1) {
-            ReactivePathing.drive.accept(new ChassisSpeeds(), DriveFeedforwards.zeros(ReactivePathing.robotConfig.numModules));
+            drive.accept(new ChassisSpeeds(), DriveFeedforwards.zeros(ReactivePathing.robotConfig.numModules));
         }
         PathPlannerLogging.logActivePath(null);
         eventScheduler.end();

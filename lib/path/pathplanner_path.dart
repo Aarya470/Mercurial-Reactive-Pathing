@@ -30,6 +30,9 @@ const double targetIncrement = 0.05;
 const double targetSpacing = 0.2;
 const String fileVersion = '2025.0';
 
+/// Where a region started and ended, for undo. Keeps the region itself (and its diverge path).
+typedef RegionRange = (ObstacleRegion region, num startPos, num endPos);
+
 class PathPlannerPath {
   String name;
   List<Waypoint> waypoints;
@@ -345,6 +348,63 @@ class PathPlannerPath {
       z.maxWaypointRelativePos = _adjustInsertedWaypointRelativePos(
           z.maxWaypointRelativePos, waypointIdx + 1);
     }
+
+    for (ObstacleRegion r in obstacleRegions) {
+      r.startPos = _adjustInsertedWaypointRelativePos(r.startPos, waypointIdx + 1);
+      r.endPos = _adjustInsertedWaypointRelativePos(r.endPos, waypointIdx + 1);
+    }
+    clampRegionRanges();
+  }
+
+  /// Where every region starts and ends, so a waypoint insert or delete can be undone
+  List<RegionRange> snapshotRegionRanges() {
+    return [for (final r in obstacleRegions) (r, r.startPos, r.endPos)];
+  }
+
+  /// Put regions back where a snapshot had them
+  void restoreRegionRanges(List<RegionRange> ranges) {
+    for (final (region, startPos, endPos) in ranges) {
+      region.startPos = startPos;
+      region.endPos = endPos;
+    }
+  }
+
+  /// Keep every region on the path: inside 0 to the last waypoint, and never ending before it starts
+  void clampRegionRanges() {
+    final num last = max(waypoints.length - 1, 0);
+    for (final r in obstacleRegions) {
+      r.startPos = r.startPos.clamp(0, last);
+      r.endPos = r.endPos.clamp(0, last);
+      if (r.startPos > r.endPos) {
+        r.startPos = r.endPos;
+      }
+    }
+  }
+
+  /// For files saved by older versions: a diverge path that says "use default constraints"
+  /// inside a main path that also uses them gets the main path's saved numbers, which were the
+  /// defaults on the computer that saved it. Returns true if any diverge path changed.
+  bool matchDivertDefaultsToMain() {
+    if (!useDefaultConstraints) return false;
+    return applyDefaultConstraintsToDiverts(globalConstraints);
+  }
+
+  /// Give every diverge path that says "use default constraints" the given defaults, since the
+  /// robot only reads the numbers saved in the file. Returns true if any of them changed.
+  bool applyDefaultConstraintsToDiverts(PathConstraints defaults) {
+    bool changed = false;
+    for (final region in obstacleRegions) {
+      final PathPlannerPath? divert = region.divertPath;
+      if (divert == null || !divert.useDefaultConstraints) continue;
+      final PathConstraints cloned = defaults.clone();
+      cloned.unlimited = divert.globalConstraints.unlimited;
+      if (cloned != divert.globalConstraints) {
+        divert.globalConstraints = cloned;
+        divert.generatePathPoints();
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   num _adjustInsertedWaypointRelativePos(num pos, int insertedWaypointIdx) {

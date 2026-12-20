@@ -79,17 +79,18 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
           IconButton(
             icon: const Icon(Icons.add, size: 20),
             onPressed: () {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                PathPlannerPath.cloneEventMarkers(markers),
+                PathPlannerPath.cloneEventMarkers(path.eventMarkers),
                 () {
-                  markers.add(EventMarker());
+                  path.eventMarkers.add(EventMarker());
                   widget.onPathChangedNoSim?.call();
                 },
                 (oldValue) {
                   _selectedMarker = null;
                   widget.onMarkerHovered?.call(null);
                   widget.onMarkerSelected?.call(null);
-                  widget.path.eventMarkers =
+                  path.eventMarkers =
                       PathPlannerPath.cloneEventMarkers(oldValue);
                   widget.onPathChangedNoSim?.call();
                 },
@@ -222,15 +223,16 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                         Navigator.of(context).pop();
 
                         if (value.isNotEmpty) {
+                          final PathPlannerPath path = widget.path;
                           widget.undoStack.add(Change(
-                            markers[markerIdx].name,
+                            path.eventMarkers[markerIdx].name,
                             () {
-                              markers[markerIdx].name = value;
+                              path.eventMarkers[markerIdx].name = value;
                               ProjectPage.events.add(value);
                               widget.onPathChangedNoSim?.call();
                             },
                             (oldValue) {
-                              markers[markerIdx].name = oldValue;
+                              path.eventMarkers[markerIdx].name = oldValue;
                               widget.onPathChangedNoSim?.call();
                             },
                           ));
@@ -256,14 +258,15 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                 },
                 onChanged: (value) {
                   if (value != null && value.isNotEmpty) {
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      markers[markerIdx].name,
+                      path.eventMarkers[markerIdx].name,
                       () {
-                        markers[markerIdx].name = value;
+                        path.eventMarkers[markerIdx].name = value;
                         widget.onPathChangedNoSim?.call();
                       },
                       (oldValue) {
-                        markers[markerIdx].name = oldValue;
+                        path.eventMarkers[markerIdx].name = oldValue;
                         widget.onPathChangedNoSim?.call();
                       },
                     ));
@@ -284,16 +287,17 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
               icon: const Icon(Icons.delete_forever),
               color: colorScheme.error,
               onPressed: () {
+                final PathPlannerPath path = widget.path;
                 widget.undoStack.add(Change(
-                  PathPlannerPath.cloneEventMarkers(widget.path.eventMarkers),
+                  PathPlannerPath.cloneEventMarkers(path.eventMarkers),
                   () {
-                    markers.removeAt(markerIdx);
+                    path.eventMarkers.removeAt(markerIdx);
                     widget.onMarkerSelected?.call(null);
                     widget.onMarkerHovered?.call(null);
                     widget.onPathChangedNoSim?.call();
                   },
                   (oldValue) {
-                    widget.path.eventMarkers =
+                    path.eventMarkers =
                         PathPlannerPath.cloneEventMarkers(oldValue);
                     widget.onMarkerSelected?.call(null);
                     widget.onMarkerHovered?.call(null);
@@ -315,21 +319,21 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
               Checkbox(
                 value: markers[markerIdx].isZoned,
                 onChanged: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
-                    markers[markerIdx].endWaypointRelativePos,
+                    path.eventMarkers[markerIdx].endWaypointRelativePos,
                     () {
-                      setState(() {
-                        markers[markerIdx].endWaypointRelativePos =
-                            (value ?? false)
-                                ? markers[markerIdx].waypointRelativePos
-                                : null;
-                      });
+                      path.eventMarkers[markerIdx].endWaypointRelativePos =
+                          (value ?? false)
+                              ? path.eventMarkers[markerIdx].waypointRelativePos
+                              : null;
+                      if (mounted) setState(() {});
                       widget.onPathChangedNoSim?.call();
                     },
                     (oldValue) {
-                      setState(() {
-                        markers[markerIdx].endWaypointRelativePos = oldValue;
-                      });
+                      path.eventMarkers[markerIdx].endWaypointRelativePos =
+                          oldValue;
+                      if (mounted) setState(() {});
                       widget.onPathChangedNoSim?.call();
                     },
                   ));
@@ -358,14 +362,16 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                   _sliderChangeStart = value;
                 },
                 onChangeEnd: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
                     _sliderChangeStart,
                     () {
-                      markers[markerIdx].waypointRelativePos = value;
+                      path.eventMarkers[markerIdx].waypointRelativePos = value;
                       widget.onPathChangedNoSim?.call();
                     },
                     (oldValue) {
-                      markers[markerIdx].waypointRelativePos = oldValue;
+                      path.eventMarkers[markerIdx].waypointRelativePos =
+                          oldValue;
                       widget.onPathChangedNoSim?.call();
                     },
                   ));
@@ -393,14 +399,16 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                         ? markers[markerIdx].endWaypointRelativePos!
                         : (waypoints.length - 1);
                     final val = MathUtil.clamp(value, 0.0, maxVal);
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      markers[markerIdx].waypointRelativePos,
+                      path.eventMarkers[markerIdx].waypointRelativePos,
                       () {
-                        markers[markerIdx].waypointRelativePos = val;
+                        path.eventMarkers[markerIdx].waypointRelativePos = val;
                         widget.onPathChangedNoSim?.call();
                       },
                       (oldValue) {
-                        markers[markerIdx].waypointRelativePos = oldValue;
+                        path.eventMarkers[markerIdx].waypointRelativePos =
+                            oldValue;
                         widget.onPathChangedNoSim?.call();
                       },
                     ));
@@ -427,14 +435,17 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                     _sliderChangeStart = value;
                   },
                   onChangeEnd: (value) {
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
                       _sliderChangeStart,
                       () {
-                        markers[markerIdx].endWaypointRelativePos = value;
+                        path.eventMarkers[markerIdx].endWaypointRelativePos =
+                            value;
                         widget.onPathChangedNoSim?.call();
                       },
                       (oldValue) {
-                        markers[markerIdx].endWaypointRelativePos = oldValue;
+                        path.eventMarkers[markerIdx].endWaypointRelativePos =
+                            oldValue;
                         widget.onPathChangedNoSim?.call();
                       },
                     ));
@@ -460,14 +471,17 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                       final minVal = markers[markerIdx].waypointRelativePos;
                       final val =
                           MathUtil.clamp(value, minVal, waypoints.length - 1);
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack.add(Change(
-                        markers[markerIdx].endWaypointRelativePos,
+                        path.eventMarkers[markerIdx].endWaypointRelativePos,
                         () {
-                          markers[markerIdx].endWaypointRelativePos = val;
+                          path.eventMarkers[markerIdx].endWaypointRelativePos =
+                              val;
                           widget.onPathChangedNoSim?.call();
                         },
                         (oldValue) {
-                          markers[markerIdx].endWaypointRelativePos = oldValue;
+                          path.eventMarkers[markerIdx].endWaypointRelativePos =
+                              oldValue;
                           widget.onPathChangedNoSim?.call();
                         },
                       ));
@@ -488,14 +502,16 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
               allowPathCommand: false,
               allowWaitCommand: false,
               onTypeChosen: (value) {
+                final PathPlannerPath path = widget.path;
                 widget.undoStack.add(Change(
                   null,
                   () {
-                    markers[markerIdx].command = Command.fromType(value);
+                    path.eventMarkers[markerIdx].command =
+                        Command.fromType(value);
                     widget.onPathChangedNoSim?.call();
                   },
                   (oldValue) {
-                    markers[markerIdx].command = null;
+                    path.eventMarkers[markerIdx].command = null;
                     widget.onPathChangedNoSim?.call();
                   },
                 ));
@@ -535,17 +551,18 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
             onUpdated: widget.onPathChangedNoSim,
             onRemoved: () => _addRemoveCommandChange(markerIdx),
             onGroupTypeChanged: (value) {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
                 command.type,
                 () {
                   List<Command> cmds = command.commands;
-                  markers[markerIdx].command =
+                  path.eventMarkers[markerIdx].command =
                       Command.fromType(value, commands: cmds) as CommandGroup;
                   widget.onPathChangedNoSim?.call();
                 },
                 (oldValue) {
                   List<Command> cmds = command.commands;
-                  markers[markerIdx].command =
+                  path.eventMarkers[markerIdx].command =
                       Command.fromType(oldValue, commands: cmds)
                           as CommandGroup;
                   widget.onPathChangedNoSim?.call();
@@ -562,14 +579,15 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
   }
 
   void _addRemoveCommandChange(int markerIdx) {
+    final PathPlannerPath path = widget.path;
     widget.undoStack.add(Change(
-      markers[markerIdx].command?.clone(),
+      path.eventMarkers[markerIdx].command?.clone(),
       () {
-        markers[markerIdx].command = null;
+        path.eventMarkers[markerIdx].command = null;
         widget.onPathChangedNoSim?.call();
       },
       (oldValue) {
-        markers[markerIdx].command = oldValue?.clone();
+        path.eventMarkers[markerIdx].command = oldValue?.clone();
         widget.onPathChangedNoSim?.call();
       },
     ));

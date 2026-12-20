@@ -63,12 +63,13 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
           IconButton(
             icon: const Icon(Icons.add, size: 20),
             onPressed: () {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                PathPlannerPath.cloneConstraintZones(constraintZones),
+                PathPlannerPath.cloneConstraintZones(path.constraintZones),
                 () {
-                  final constraints = widget.path.globalConstraints.clone();
+                  final constraints = path.globalConstraints.clone();
                   constraints.unlimited = false;
-                  constraintZones.add(ConstraintsZone.defaultZone(
+                  path.constraintZones.add(ConstraintsZone.defaultZone(
                     constraints: constraints,
                   ));
                   widget.onPathChangedNoSim?.call();
@@ -77,7 +78,7 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   _selectedZone = null;
                   widget.onZoneHovered?.call(null);
                   widget.onZoneSelected?.call(null);
-                  widget.path.constraintZones =
+                  path.constraintZones =
                       PathPlannerPath.cloneConstraintZones(oldValue);
                   widget.onPathChangedNoSim?.call();
                 },
@@ -136,14 +137,15 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
           RenamableTitle(
             title: constraintZones[zoneIdx].name,
             onRename: (value) {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                constraintZones[zoneIdx].name,
+                path.constraintZones[zoneIdx].name,
                 () {
-                  constraintZones[zoneIdx].name = value;
+                  path.constraintZones[zoneIdx].name = value;
                   widget.onPathChangedNoSim?.call();
                 },
                 (oldValue) {
-                  constraintZones[zoneIdx].name = oldValue;
+                  path.constraintZones[zoneIdx].name = oldValue;
                   widget.onPathChangedNoSim?.call();
                 },
               ));
@@ -205,17 +207,17 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
               icon: const Icon(Icons.delete_forever),
               color: colorScheme.error,
               onPressed: () {
+                final PathPlannerPath path = widget.path;
                 widget.undoStack.add(Change(
-                  PathPlannerPath.cloneConstraintZones(
-                      widget.path.constraintZones),
+                  PathPlannerPath.cloneConstraintZones(path.constraintZones),
                   () {
-                    constraintZones.removeAt(zoneIdx);
+                    path.constraintZones.removeAt(zoneIdx);
                     widget.onZoneSelected?.call(null);
                     widget.onZoneHovered?.call(null);
                     widget.onPathChanged?.call();
                   },
                   (oldValue) {
-                    widget.path.constraintZones =
+                    path.constraintZones =
                         PathPlannerPath.cloneConstraintZones(oldValue);
                     widget.onZoneSelected?.call(null);
                     widget.onZoneHovered?.call(null);
@@ -242,10 +244,10 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   minValue: 0.1,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addConstraintsChange(
                           zoneIdx,
-                          () => constraintZones[zoneIdx]
-                              .constraints
+                          () => path.constraintZones[zoneIdx].constraints
                               .maxVelocityMPS = value);
                     }
                   },
@@ -260,10 +262,10 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   minValue: 0.1,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addConstraintsChange(
                           zoneIdx,
-                          () => constraintZones[zoneIdx]
-                              .constraints
+                          () => path.constraintZones[zoneIdx].constraints
                               .maxAccelerationMPSSq = value);
                     }
                   },
@@ -287,10 +289,10 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   minValue: 0.1,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addConstraintsChange(
                           zoneIdx,
-                          () => constraintZones[zoneIdx]
-                              .constraints
+                          () => path.constraintZones[zoneIdx].constraints
                               .maxAngularVelocityDeg = value);
                     }
                   },
@@ -307,10 +309,10 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   minValue: 0.1,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addConstraintsChange(
                           zoneIdx,
-                          () => constraintZones[zoneIdx]
-                              .constraints
+                          () => path.constraintZones[zoneIdx].constraints
                               .maxAngularAccelerationDeg = value);
                     }
                   },
@@ -334,10 +336,10 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   arrowKeyIncrement: 0.1,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addConstraintsChange(
                           zoneIdx,
-                          () => constraintZones[zoneIdx]
-                              .constraints
+                          () => path.constraintZones[zoneIdx].constraints
                               .nominalVoltage = value);
                     }
                   },
@@ -364,14 +366,16 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   _sliderChangeStart = value;
                 },
                 onChangeEnd: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
                     _sliderChangeStart,
                     () {
-                      constraintZones[zoneIdx].minWaypointRelativePos = value;
+                      path.constraintZones[zoneIdx].minWaypointRelativePos =
+                          value;
                       widget.onPathChanged?.call();
                     },
                     (oldValue) {
-                      constraintZones[zoneIdx].minWaypointRelativePos =
+                      path.constraintZones[zoneIdx].minWaypointRelativePos =
                           oldValue;
                       widget.onPathChanged?.call();
                     },
@@ -397,14 +401,16 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                     final maxVal =
                         constraintZones[zoneIdx].maxWaypointRelativePos;
                     final val = MathUtil.clamp(value, 0.0, maxVal);
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      constraintZones[zoneIdx].minWaypointRelativePos,
+                      path.constraintZones[zoneIdx].minWaypointRelativePos,
                       () {
-                        constraintZones[zoneIdx].minWaypointRelativePos = val;
+                        path.constraintZones[zoneIdx].minWaypointRelativePos =
+                            val;
                         widget.onPathChanged?.call();
                       },
                       (oldValue) {
-                        constraintZones[zoneIdx].minWaypointRelativePos =
+                        path.constraintZones[zoneIdx].minWaypointRelativePos =
                             oldValue;
                         widget.onPathChanged?.call();
                       },
@@ -432,14 +438,16 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                   _sliderChangeStart = value;
                 },
                 onChangeEnd: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
                     _sliderChangeStart,
                     () {
-                      constraintZones[zoneIdx].maxWaypointRelativePos = value;
+                      path.constraintZones[zoneIdx].maxWaypointRelativePos =
+                          value;
                       widget.onPathChanged?.call();
                     },
                     (oldValue) {
-                      constraintZones[zoneIdx].maxWaypointRelativePos =
+                      path.constraintZones[zoneIdx].maxWaypointRelativePos =
                           oldValue;
                       widget.onPathChanged?.call();
                     },
@@ -466,14 +474,16 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
                         constraintZones[zoneIdx].minWaypointRelativePos;
                     final val =
                         MathUtil.clamp(value, minVal, waypoints.length - 1);
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      constraintZones[zoneIdx].maxWaypointRelativePos,
+                      path.constraintZones[zoneIdx].maxWaypointRelativePos,
                       () {
-                        constraintZones[zoneIdx].maxWaypointRelativePos = val;
+                        path.constraintZones[zoneIdx].maxWaypointRelativePos =
+                            val;
                         widget.onPathChanged?.call();
                       },
                       (oldValue) {
-                        constraintZones[zoneIdx].maxWaypointRelativePos =
+                        path.constraintZones[zoneIdx].maxWaypointRelativePos =
                             oldValue;
                         widget.onPathChanged?.call();
                       },
@@ -490,14 +500,15 @@ class _ConstraintZonesTreeState extends State<ConstraintZonesTree> {
   }
 
   void _addConstraintsChange(int zoneIdx, VoidCallback execute) {
+    final PathPlannerPath path = widget.path;
     widget.undoStack.add(Change(
-      constraintZones[zoneIdx].constraints.clone(),
+      path.constraintZones[zoneIdx].constraints.clone(),
       () {
         execute.call();
         widget.onPathChanged?.call();
       },
       (oldValue) {
-        constraintZones[zoneIdx].constraints = oldValue.clone();
+        path.constraintZones[zoneIdx].constraints = oldValue.clone();
         widget.onPathChanged?.call();
       },
     ));

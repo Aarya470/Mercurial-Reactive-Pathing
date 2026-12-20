@@ -3,7 +3,7 @@ package com.mercury1089.reactivepathing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mercury1089.detection.Camera;
@@ -439,7 +439,9 @@ public class TeleopEdgeCaseTest extends SimulatedRobotTest {
     @Test
     public void stringOverloadBeforeConfigure() {
         ReactivePathing.reset();
-        assertThrows(IllegalStateException.class, () -> ReactivePathing.pathfindThenFollowPath("NoSuchPath", C));
+        // not configured: reports an error and gives back a command that does nothing (no crash)
+        Command go = assertDoesNotThrow(() -> ReactivePathing.pathfindThenFollowPath("NoSuchPath", C));
+        assertNotNull(go);
     }
 
     @Test
@@ -447,7 +449,8 @@ public class TeleopEdgeCaseTest extends SimulatedRobotTest {
         File file = TeleopTest.writePathFile("ReviewUnconfigured");
         try {
             ReactivePathing.reset();
-            assertThrows(IllegalStateException.class, () -> ReactivePathing.pathfindThenFollowPath("ReviewUnconfigured", C));
+            Command go = assertDoesNotThrow(() -> ReactivePathing.pathfindThenFollowPath("ReviewUnconfigured", C));
+            assertNotNull(go);
         } finally {
             file.delete();
         }

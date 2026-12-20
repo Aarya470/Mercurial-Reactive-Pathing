@@ -17,6 +17,7 @@ import 'package:pathplanner/path/choreo_path.dart';
 import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/path_constraints.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/path/pivot_route.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -192,6 +193,19 @@ class _ProjectPageState extends State<ProjectPage> {
 
     var paths =
         await PathPlannerPath.loadAllPathsInDir(_pathsDirectory.path, fs);
+
+    // Fix diverge paths saved by older versions: one that uses the default constraints gets
+    // its main path's saved numbers (not this computer's Settings, which can differ between
+    // laptops), and every one starts where its region ends. Files already right aren't touched.
+    for (PathPlannerPath path in paths) {
+      bool changed = path.matchDivertDefaultsToMain();
+      if (PivotRoute.syncDivertStarts(path)) {
+        changed = true;
+      }
+      if (changed) {
+        path.saveFile();
+      }
+    }
     var autos =
         await PathPlannerAuto.loadAllAutosInDir(_autosDirectory.path, fs);
     List<ChoreoPath> choreoPaths =
@@ -267,16 +281,35 @@ class _ProjectPageState extends State<ProjectPage> {
     if (ProjectPage.settingsUpdated) {
       PathConstraints defaultConstraints = _getDefaultConstraints();
 
+      int divertsChanged = 0;
       for (PathPlannerPath path in _paths) {
+        // diverge paths live inside their main path's file, so save it if one changed
+        bool changed = path.applyDefaultConstraintsToDiverts(defaultConstraints);
+        if (changed) {
+          divertsChanged++;
+        }
         if (path.useDefaultConstraints) {
           PathConstraints cloned = defaultConstraints.clone();
           cloned.unlimited = path.globalConstraints.unlimited;
           path.globalConstraints = cloned;
+          changed = true;
+        }
+        if (changed) {
           path.generateAndSavePath();
         }
       }
 
       ProjectPage.settingsUpdated = false;
+
+      if (divertsChanged > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(divertsChanged == 1
+                  ? 'Updated the diverge paths of 1 path to the new default constraints'
+                  : 'Updated the diverge paths of $divertsChanged paths to the new default constraints')));
+        });
+      }
     }
 
     return Stack(
@@ -1063,7 +1096,10 @@ class _ProjectPageState extends State<ProjectPage> {
               }
 
               if (changed) {
-                p.generateAndSavePath();
+                p.generatePathPoints();
+                // its diverge paths start on it, so they move with it
+                PivotRoute.syncDivertStarts(p);
+                p.saveFile();
 
                 if (widget.hotReload) {
                   widget.telemetry?.hotReloadPath(p);

@@ -99,7 +99,57 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
   }
 
   // what the regions were before the slider started moving (so undo goes back to that)
-  List<ObstacleRegion>? _rangeBefore;
+  List<_RegionSnapshot>? _rangeBefore;
+
+  List<_RegionSnapshot> _snapshot() =>
+      [for (final r in regions) _RegionSnapshot(r)];
+
+  // put the same region objects back the way a snapshot had them
+  void _restore(PathPlannerPath path, List<_RegionSnapshot> snapshot) {
+    path.obstacleRegions = [for (final s in snapshot) s.region];
+    for (final s in snapshot) {
+      s.restore();
+    }
+  }
+
+  // adds an undoable region change. [change] runs the first time; redo puts back what the
+  // regions were right before the undo, so work done after the change is kept
+  void _addChange(List<_RegionSnapshot> before, void Function()? change,
+      {required bool simulate}) {
+    // keep these: the panel can be closed (and this widget gone) by the time of an undo
+    final PathPlannerPath path = widget.path;
+    final VoidCallback? onChanged =
+        simulate ? widget.onPathChanged : widget.onPathChangedNoSim;
+    final ValueChanged<int?>? onRegionSelected = widget.onRegionSelected;
+    List<_RegionSnapshot>? after;
+
+    void refresh() {
+      if (!mounted) return;
+      _syncControllers();
+      setState(() {});
+    }
+
+    widget.undoStack.add(Change(
+      before,
+      () {
+        if (after == null) {
+          change?.call();
+        } else {
+          _restore(path, after!);
+          onRegionSelected?.call(null);
+        }
+        refresh();
+        onChanged?.call();
+      },
+      (oldValue) {
+        after = [for (final r in path.obstacleRegions) _RegionSnapshot(r)];
+        _restore(path, oldValue);
+        refresh();
+        onRegionSelected?.call(null);
+        onChanged?.call();
+      },
+    ));
+  }
 
   // open a region's card and highlight it on the field (used right after adding one)
   void _openRegion(int index) {
@@ -118,24 +168,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
 
   // every edit goes through here so ctrl+z works
   void _edit(void Function() change) {
-    final before = PathPlannerPath.cloneObstacleRegions(regions);
-    widget.undoStack.add(Change(
-      before,
-      () {
-        change();
-        _syncControllers();
-        setState(() {});
-        widget.onPathChangedNoSim?.call();
-      },
-      (oldValue) {
-        widget.path.obstacleRegions =
-            PathPlannerPath.cloneObstacleRegions(oldValue);
-        _syncControllers();
-        setState(() {});
-        widget.onRegionSelected?.call(null);
-        widget.onPathChangedNoSim?.call();
-      },
-    ));
+    _addChange(_snapshot(), change, simulate: false);
   }
 
   @override
@@ -210,7 +243,7 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
           labels: RangeLabels(region.startPos.toStringAsFixed(2),
               region.endPos.toStringAsFixed(2)),
           onChangeStart: (_) {
-            _rangeBefore = PathPlannerPath.cloneObstacleRegions(regions);
+            _rangeBefore = _snapshot();
           },
           onChanged: (values) {
             setState(() {
@@ -221,27 +254,10 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
           },
           onChangeEnd: (_) {
             _fitZoneToRange(region);
-            final before =
-                _rangeBefore ?? PathPlannerPath.cloneObstacleRegions(regions);
-            final after = PathPlannerPath.cloneObstacleRegions(regions);
+            final before = _rangeBefore ?? _snapshot();
             _rangeBefore = null;
-            widget.undoStack.add(Change(
-              before,
-              () {
-                widget.path.obstacleRegions =
-                    PathPlannerPath.cloneObstacleRegions(after);
-                _syncControllers();
-                setState(() {});
-                widget.onPathChanged?.call();
-              },
-              (oldValue) {
-                widget.path.obstacleRegions =
-                    PathPlannerPath.cloneObstacleRegions(oldValue);
-                _syncControllers();
-                setState(() {});
-                widget.onPathChanged?.call();
-              },
-            ));
+            // the slider already moved the region, so there is nothing more to do the first time
+            _addChange(before, null, simulate: true);
           },
         ),
         // robot or game piece
@@ -360,5 +376,44 @@ class _ObstacleRegionsTreeState extends State<ObstacleRegionsTree> {
         ),
       ],
     );
+  }
+}
+
+// One region as it was at some moment: the region itself, a copy of its settings, and the
+// diverge path it had. Undo and redo put the same region objects back, and keep the diverge path
+// a region has now, so undoing an older edit doesn't throw away a diverge path drawn after it.
+class _RegionSnapshot {
+  final ObstacleRegion region;
+  final ObstacleRegion settings;
+  final PathPlannerPath? divertPath;
+
+  _RegionSnapshot(this.region)
+      : settings = ObstacleRegion(
+          startPos: region.startPos,
+          endPos: region.endPos,
+          obstacleTeam: region.obstacleTeam,
+          blockTimeoutSec: region.blockTimeoutSec,
+          action: region.action,
+          trigger: region.trigger,
+          pickupZone:
+              region.pickupZone == null ? null : List.of(region.pickupZone!),
+        ),
+        divertPath = region.divertPath;
+
+  void restore() {
+    region.startPos = settings.startPos;
+    region.endPos = settings.endPos;
+    region.obstacleTeam = settings.obstacleTeam;
+    region.blockTimeoutSec = settings.blockTimeoutSec;
+    region.action = settings.action;
+    region.trigger = settings.trigger;
+    region.pickupZone =
+        settings.pickupZone == null ? null : List.of(settings.pickupZone!);
+    if (divertPath == null && settings.action != RegionAction.divert) {
+      // back to before the region diverted at all (redo brings the diverge path back)
+      region.divertPath = null;
+    } else {
+      region.divertPath ??= divertPath;
+    }
   }
 }

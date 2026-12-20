@@ -2,6 +2,38 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
+## 2.6.2
+
+- Fixed: a new divert path was saved at 3 m/s and 3 m/s² even though it said "Use Default Constraints" and the defaults in Settings were lower, so the robot drove it too fast. New divert paths now get the defaults from Settings, and divert paths that use the defaults are updated when you change the defaults. When you open a project, an older divert path like this gets the same speeds as its main path. Opening a project never uses this computer's Settings, so a teammate's laptop won't change your speeds.
+- Fixed: divert paths no longer get a rotation target at their start. PathPlannerLib turns a rotation target at the very start of a path into 0 degrees, so the robot briefly turned toward 0 degrees when a divert began. The start rotation now comes only from the divert path's starting state, and older files are fixed when you open the project.
+- Fixed: the Pivot preview drove the divert path with the main path's speed limits. It now uses the divert path's own limits, like the robot does.
+- Fixed: the start of a divert path only moved to the end of its region when you opened the divert path. Now it follows right away when you move the region, drag or delete the main path's waypoints, or change its rotations, and the file is saved.
+- Fixed: a divert path's start rotation ignored point towards zones, so a region ending where the robot faces backwards could start the divert path turned 180 degrees. It now starts facing exactly the way the robot faces there.
+- Fixed: undo after going back from a divert path to the main path could replace the main path's waypoints with the divert path's. Undo and redo now always change the path you edited.
+- Fixed: undoing a region change while a divert path was open could crash the editor and leave you editing a divert path that is no longer saved. The editor now goes back to the main path when that happens.
+- Fixed: undoing and then redoing an older region change threw away a divert path drawn after it.
+- Fixed: deleting or adding a waypoint didn't move regions with the rest of the path, so a region could end past the end of the path and never trigger. Regions now move with the path and always stay on it, and undo puts them back.
+- Fixed: the yellow "robot waits here" dot was drawn at the start of the region. The robot waits at the end of the region, so the dot is there now.
+- Fixed: the start rotation of a divert path could still be dragged, even though it is locked to the main path.
+- Fixed: undoing a change to the main path's waypoints, rotation targets, zones or event markers while a divert path was open changed the divert path instead. Undo now always changes the path you edited.
+- Fixed: while editing a divert path, hot reload sent the divert path on its own. It now sends the main path it belongs to.
+- The button that takes you back from a divert path is now called "Back to main path".
+
+**Robot library (Reactive Autonomous Pathing 2.6.2)**
+
+- Fixed: a divert, a pickup or the drive back to the path could go much faster than its speed limits. When it started while the robot was still moving, the robot kept its speed, and when the robot wasn't exactly on the path, the path correction pushed it hard. The robot now stops first (shown as STOPPING, at most 1.5 seconds), drives to the start of the divert path at the divert path's own limits, and the speed sent to the drive is never more than the path's limit plus 10%.
+- Fixed: the robot arrived at the start of a divert path turned toward the divert path's end rotation. It now arrives facing the divert path's start rotation.
+- Fixed: a rotation target at the very start of a divert path, which older Mercurial versions saved, made the robot turn toward 0 degrees when the divert began. The library now ignores it.
+- Fixed: a pickup of a piece closer than 0.5 m never drove to it, and the drive back to the path after a pickup could start up to half a meter off the path.
+- Fixed: a robot the camera lost was forgotten after half a second, so the robot could stop waiting and drive into a robot that was too close for the camera to see. A robot now only counts as gone if the camera should clearly still see it (it was last seen more than 1.5 m away near the middle of the picture and has been missing for a second), or if your robot drove through where it was. Otherwise waits run their full time and diverts happen.
+- Fixed: a wait no longer runs its full time after the camera watched the other robot drive out of the way, and a robot that drove away before the end of the region no longer causes a divert.
+- Fixed: `ReactivePathing.configure` stopped `AutoBuilder.pathfindToPose` and `AutoBuilder.pathfindThenFollowPath` from working, which could stop robot code from starting. They work again, and `pathfindThenFollowPath` keeps the path's regions.
+- Fixed: if `configure` didn't run or failed, the button helpers crashed the robot code when it started. They now report the problem and do nothing.
+- Fixed: divert paths were flipped for the red alliance even when the main path was set to never flip.
+- Fixed: pickups and the drive back to the path ignored slower speed zones over the region.
+- Fixed: a mirrored auto could lose its region mirroring after a hot reload, or for a path along the middle of the field.
+- Paths marked "Unlimited" are held to the robot's top speed.
+
 ## 2.6.1
 
 - Fixed: a new divert path could start facing the wrong way, often turned 180 degrees. It took the direction the main path travels instead of the way the robot faces there. Now it starts facing the same way the robot faces at the end of the region, including on paths with no rotation targets.

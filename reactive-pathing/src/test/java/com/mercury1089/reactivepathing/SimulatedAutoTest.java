@@ -99,6 +99,16 @@ public class SimulatedAutoTest extends SimulatedRobotTest {
             }
         }
         assertTrue(timeStoppedInRegion >= 0.2, "should have stopped at the region end");
+        // the robot drives off to the side where the camera can see it go (a robot that just
+        // vanishes 0.8 m away may only be lost by the camera, so that one would still count)
+        for (int i = 0; i < 30; i++) {
+            robotsOnField.set(0, new Translation2d(4.2, 4.1 + 0.05 * (i + 1)));
+            drive.step(0.02);
+            SimHooks.stepTiming(0.02);
+            DriverStationSim.notifyNewData();
+            DriverStation.refreshData();
+            CommandScheduler.getInstance().run();
+        }
         robotsOnField.clear();
         run(auto, 20);
         assertEndsAt(8, 4);
@@ -286,14 +296,16 @@ public class SimulatedAutoTest extends SimulatedRobotTest {
         assertEndsAt(8, 4);
     }
 
+    // the robot drops out of the picture just before the region's end, 0.6 m from us. the camera may
+    // just have lost it (too close to see), so it still counts and we wait the full time
     @Test
-    public void aRobotThatDropsOutOfThePictureJustBeforeTheRegionStillCounts() throws Exception {
+    public void aRobotThatDropsOutOfThePictureJustBeforeTheRegionEndStillCounts() throws Exception {
         useCameras();
         robotsOnField.add(new Translation2d(4.2, 4.1));
         List<Region> regions = List.of(robotRegion(1.5, Region.Action.CONTINUE, Region.Team.ANY, null));
         Command auto = new ReactivePathCommand(straightPath(), regions);
         CommandScheduler.getInstance().schedule(auto);
-        for (int i = 0; i < 500 && drive.pose.getX() < 3.7; i++) {
+        for (int i = 0; i < 500 && drive.pose.getX() < 4.8; i++) {
             drive.step(0.02);
             SimHooks.stepTiming(0.02);
             DriverStationSim.notifyNewData();
@@ -303,6 +315,7 @@ public class SimulatedAutoTest extends SimulatedRobotTest {
         robotsOnField.clear();
         run(auto, 20);
         assertTrue(timeStoppedInRegion >= 1.4, "should wait, but stopped " + timeStoppedInRegion + " s");
+        assertEndsAt(8, 4);
     }
 
     @Test

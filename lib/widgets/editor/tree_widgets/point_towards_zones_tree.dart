@@ -64,17 +64,18 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
           IconButton(
             icon: const Icon(Icons.add, size: 20),
             onPressed: () {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                PathPlannerPath.clonePointTowardsZones(zones),
+                PathPlannerPath.clonePointTowardsZones(path.pointTowardsZones),
                 () {
-                  zones.add(PointTowardsZone());
+                  path.pointTowardsZones.add(PointTowardsZone());
                   widget.onPathChanged?.call();
                 },
                 (oldValue) {
                   _selectedZone = null;
                   widget.onZoneHovered?.call(null);
                   widget.onZoneSelected?.call(null);
-                  widget.path.pointTowardsZones =
+                  path.pointTowardsZones =
                       PathPlannerPath.clonePointTowardsZones(oldValue);
                   widget.onPathChanged?.call();
                 },
@@ -133,14 +134,15 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
           RenamableTitle(
             title: zones[zoneIdx].name,
             onRename: (value) {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                zones[zoneIdx].name,
+                path.pointTowardsZones[zoneIdx].name,
                 () {
-                  zones[zoneIdx].name = value;
+                  path.pointTowardsZones[zoneIdx].name = value;
                   widget.onPathChangedNoSim?.call();
                 },
                 (oldValue) {
-                  zones[zoneIdx].name = oldValue;
+                  path.pointTowardsZones[zoneIdx].name = oldValue;
                   widget.onPathChangedNoSim?.call();
                 },
               ));
@@ -202,16 +204,18 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
               icon: const Icon(Icons.delete_forever),
               color: colorScheme.error,
               onPressed: () {
+                final PathPlannerPath path = widget.path;
                 widget.undoStack.add(Change(
-                  PathPlannerPath.clonePointTowardsZones(zones),
+                  PathPlannerPath.clonePointTowardsZones(
+                      path.pointTowardsZones),
                   () {
-                    zones.removeAt(zoneIdx);
+                    path.pointTowardsZones.removeAt(zoneIdx);
                     widget.onZoneSelected?.call(null);
                     widget.onZoneHovered?.call(null);
                     widget.onPathChanged?.call();
                   },
                   (oldValue) {
-                    widget.path.pointTowardsZones =
+                    path.pointTowardsZones =
                         PathPlannerPath.clonePointTowardsZones(oldValue);
                     widget.onZoneSelected?.call(null);
                     widget.onZoneHovered?.call(null);
@@ -236,10 +240,14 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   label: 'Field Position X (M)',
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addChange(
                           zoneIdx,
-                          () => zones[zoneIdx].fieldPosition = Translation2d(
-                              value, zones[zoneIdx].fieldPosition.y));
+                          () => path.pointTowardsZones[zoneIdx].fieldPosition =
+                              Translation2d(
+                                  value,
+                                  path.pointTowardsZones[zoneIdx].fieldPosition
+                                      .y));
                     }
                   },
                 ),
@@ -251,10 +259,14 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   label: 'Field Position Y (M)',
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addChange(
                           zoneIdx,
-                          () => zones[zoneIdx].fieldPosition = Translation2d(
-                              zones[zoneIdx].fieldPosition.x, value));
+                          () => path.pointTowardsZones[zoneIdx].fieldPosition =
+                              Translation2d(
+                                  path.pointTowardsZones[zoneIdx].fieldPosition
+                                      .x,
+                                  value));
                     }
                   },
                 ),
@@ -273,9 +285,10 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   label: 'Rotation Offset (Deg)',
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       _addChange(
                           zoneIdx,
-                          () => zones[zoneIdx].rotationOffset =
+                          () => path.pointTowardsZones[zoneIdx].rotationOffset =
                               Rotation2d.fromDegrees(
                                   MathUtil.inputModulus(value, -180, 180)));
                     }
@@ -300,14 +313,17 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   _sliderChangeStart = value;
                 },
                 onChangeEnd: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
                     _sliderChangeStart,
                     () {
-                      zones[zoneIdx].minWaypointRelativePos = value;
+                      path.pointTowardsZones[zoneIdx].minWaypointRelativePos =
+                          value;
                       widget.onPathChanged?.call();
                     },
                     (oldValue) {
-                      zones[zoneIdx].minWaypointRelativePos = oldValue;
+                      path.pointTowardsZones[zoneIdx].minWaypointRelativePos =
+                          oldValue;
                       widget.onPathChanged?.call();
                     },
                   ));
@@ -330,14 +346,17 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   if (value != null) {
                     final maxVal = zones[zoneIdx].maxWaypointRelativePos;
                     final val = MathUtil.clamp(value, 0.0, maxVal);
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      zones[zoneIdx].minWaypointRelativePos,
+                      path.pointTowardsZones[zoneIdx].minWaypointRelativePos,
                       () {
-                        zones[zoneIdx].minWaypointRelativePos = val;
+                        path.pointTowardsZones[zoneIdx].minWaypointRelativePos =
+                            val;
                         widget.onPathChanged?.call();
                       },
                       (oldValue) {
-                        zones[zoneIdx].minWaypointRelativePos = oldValue;
+                        path.pointTowardsZones[zoneIdx].minWaypointRelativePos =
+                            oldValue;
                         widget.onPathChanged?.call();
                       },
                     ));
@@ -361,14 +380,17 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                   _sliderChangeStart = value;
                 },
                 onChangeEnd: (value) {
+                  final PathPlannerPath path = widget.path;
                   widget.undoStack.add(Change(
                     _sliderChangeStart,
                     () {
-                      zones[zoneIdx].maxWaypointRelativePos = value;
+                      path.pointTowardsZones[zoneIdx].maxWaypointRelativePos =
+                          value;
                       widget.onPathChanged?.call();
                     },
                     (oldValue) {
-                      zones[zoneIdx].maxWaypointRelativePos = oldValue;
+                      path.pointTowardsZones[zoneIdx].maxWaypointRelativePos =
+                          oldValue;
                       widget.onPathChanged?.call();
                     },
                   ));
@@ -392,14 +414,17 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
                     final minVal = zones[zoneIdx].minWaypointRelativePos;
                     final val =
                         MathUtil.clamp(value, minVal, waypoints.length - 1.0);
+                    final PathPlannerPath path = widget.path;
                     widget.undoStack.add(Change(
-                      zones[zoneIdx].maxWaypointRelativePos,
+                      path.pointTowardsZones[zoneIdx].maxWaypointRelativePos,
                       () {
-                        zones[zoneIdx].maxWaypointRelativePos = val;
+                        path.pointTowardsZones[zoneIdx].maxWaypointRelativePos =
+                            val;
                         widget.onPathChanged?.call();
                       },
                       (oldValue) {
-                        zones[zoneIdx].maxWaypointRelativePos = oldValue;
+                        path.pointTowardsZones[zoneIdx].maxWaypointRelativePos =
+                            oldValue;
                         widget.onPathChanged?.call();
                       },
                     ));
@@ -415,14 +440,15 @@ class _PointTowardsZonesTreeState extends State<PointTowardsZonesTree> {
   }
 
   void _addChange(int zoneIdx, VoidCallback execute) {
+    final PathPlannerPath path = widget.path;
     widget.undoStack.add(Change(
-      zones[zoneIdx].clone(),
+      path.pointTowardsZones[zoneIdx].clone(),
       () {
         execute.call();
         widget.onPathChanged?.call();
       },
       (oldValue) {
-        zones[zoneIdx] = oldValue.clone();
+        path.pointTowardsZones[zoneIdx] = oldValue.clone();
         widget.onPathChanged?.call();
       },
     ));

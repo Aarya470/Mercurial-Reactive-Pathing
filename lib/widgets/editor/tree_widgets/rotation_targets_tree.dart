@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/rotation_target.dart';
@@ -35,10 +37,10 @@ class RotationTargetsTree extends StatefulWidget {
 }
 
 class _RotationTargetsTreeState extends State<RotationTargetsTree> {
-  /// The start of a pivot path is set from the main path and cannot be changed
-  bool _isLockedStart(int targetIdx) {
-    return widget.path.isNested && widget.path.rotationTargets[targetIdx].waypointRelativePos == 0;
-  }
+  /// A diverge path's start rotation comes from the main path (its ideal starting state), and a
+  /// rotation target right at the start makes the robot turn toward 0 degrees, so its targets
+  /// can't go all the way to the start
+  double get _minPos => widget.path.isNested ? targetIncrement : 0.0;
 
   List<RotationTarget> get rotations => widget.path.rotationTargets;
   List<Waypoint> get waypoints => widget.path.waypoints;
@@ -69,17 +71,18 @@ class _RotationTargetsTreeState extends State<RotationTargetsTree> {
           IconButton(
             icon: const Icon(Icons.add, size: 20),
             onPressed: () {
+              final PathPlannerPath path = widget.path;
               widget.undoStack.add(Change(
-                PathPlannerPath.cloneRotationTargets(rotations),
+                PathPlannerPath.cloneRotationTargets(path.rotationTargets),
                 () {
-                  rotations.add(RotationTarget(0.5, const Rotation2d()));
+                  path.rotationTargets.add(RotationTarget(0.5, const Rotation2d()));
                   widget.onPathChanged?.call();
                 },
                 (oldValue) {
                   _selectedTarget = null;
                   widget.onTargetHovered?.call(null);
                   widget.onTargetSelected?.call(null);
-                  widget.path.rotationTargets =
+                  path.rotationTargets =
                       PathPlannerPath.cloneRotationTargets(oldValue);
                   widget.onPathChanged?.call();
                 },
@@ -148,17 +151,18 @@ class _RotationTargetsTreeState extends State<RotationTargetsTree> {
               icon: const Icon(Icons.delete_forever),
               color: colorScheme.error,
               onPressed: () {
+                final PathPlannerPath path = widget.path;
                 widget.undoStack.add(Change(
                   PathPlannerPath.cloneRotationTargets(
-                      widget.path.rotationTargets),
+                      path.rotationTargets),
                   () {
-                    rotations.removeAt(targetIdx);
+                    path.rotationTargets.removeAt(targetIdx);
                     widget.onTargetSelected?.call(null);
                     widget.onTargetHovered?.call(null);
                     widget.onPathChanged?.call();
                   },
                   (oldValue) {
-                    widget.path.rotationTargets =
+                    path.rotationTargets =
                         PathPlannerPath.cloneRotationTargets(oldValue);
                     widget.onTargetSelected?.call(null);
                     widget.onTargetHovered?.call(null);
@@ -181,20 +185,20 @@ class _RotationTargetsTreeState extends State<RotationTargetsTree> {
                 child: NumberTextField(
                   initialValue: rotations[targetIdx].rotation.degrees,
                   label: 'Rotation (Deg)',
-                  enabled: !_isLockedStart(targetIdx),
                   arrowKeyIncrement: 45,
                   onSubmitted: (value) {
                     if (value != null) {
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack.add(Change(
-                        rotations[targetIdx].clone(),
+                        path.rotationTargets[targetIdx].clone(),
                         () {
-                          rotations[targetIdx].rotation =
+                          path.rotationTargets[targetIdx].rotation =
                               Rotation2d.fromDegrees(
                                   MathUtil.inputModulus(value, -180, 180));
                           widget.onPathChanged?.call();
                         },
                         (oldValue) {
-                          rotations[targetIdx].rotation = oldValue.rotation;
+                          path.rotationTargets[targetIdx].rotation = oldValue.rotation;
                           widget.onPathChanged?.call();
                         },
                       ));
@@ -208,9 +212,8 @@ class _RotationTargetsTreeState extends State<RotationTargetsTree> {
                 child: NumberTextField(
                   initialValue: rotations[targetIdx].waypointRelativePos,
                   label: 'Position',
-                  enabled: !_isLockedStart(targetIdx),
                   arrowKeyIncrement: 0.1,
-                  minValue: 0.0,
+                  minValue: _minPos,
                   maxValue: (waypoints.length - 1.0),
                   precision: 2,
                   onSubmitted: (value) {
@@ -228,29 +231,31 @@ class _RotationTargetsTreeState extends State<RotationTargetsTree> {
         ),
         const SizedBox(height: 12),
         Slider(
-          value: rotations[targetIdx].waypointRelativePos.toDouble(),
-          min: 0.0,
+          value: rotations[targetIdx]
+              .waypointRelativePos
+              .toDouble()
+              .clamp(_minPos, max(_minPos, waypoints.length - 1.0)),
+          min: _minPos,
           max: waypoints.length - 1.0,
           label: rotations[targetIdx].waypointRelativePos.toStringAsFixed(2),
           onChangeStart: (value) {
             _sliderChangeStart = value;
           },
           onChangeEnd: (value) {
+            final PathPlannerPath path = widget.path;
             widget.undoStack.add(Change(
               _sliderChangeStart,
               () {
-                rotations[targetIdx].waypointRelativePos = value;
+                path.rotationTargets[targetIdx].waypointRelativePos = value;
                 widget.onPathChanged?.call();
               },
               (oldValue) {
-                rotations[targetIdx].waypointRelativePos = oldValue;
+                path.rotationTargets[targetIdx].waypointRelativePos = oldValue;
                 widget.onPathChanged?.call();
               },
             ));
           },
-          onChanged: _isLockedStart(targetIdx)
-              ? null
-              : (value) {
+          onChanged: (value) {
             setState(() {
               rotations[targetIdx].waypointRelativePos = value;
               widget.onPathChangedNoSim?.call();

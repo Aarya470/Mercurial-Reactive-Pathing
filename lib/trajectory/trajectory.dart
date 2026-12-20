@@ -54,10 +54,15 @@ class PathPlannerTrajectory {
       // Holonomic rotation is interpolated. We use the distance along the path
       // to calculate how much to interpolate since the distribution of path points
       // is not the same along the whole segment
-      double t = (path.pathPoints[i].distanceAlongPath -
-              path.pathPoints[prevRotationTargetIdx].distanceAlongPath) /
-          (path.pathPoints[nextRotationTargetIdx].distanceAlongPath -
-              path.pathPoints[prevRotationTargetIdx].distanceAlongPath);
+      num span = path.pathPoints[nextRotationTargetIdx].distanceAlongPath -
+          path.pathPoints[prevRotationTargetIdx].distanceAlongPath;
+      // a rotation target on the very first point would give 0/0 (NaN): the robot is at
+      // that target, so use its rotation
+      double t = span > 0
+          ? (path.pathPoints[i].distanceAlongPath -
+                  path.pathPoints[prevRotationTargetIdx].distanceAlongPath) /
+              span
+          : 1.0;
       Rotation2d holonomicRot =
           _cosineInterpolate(prevRotationTargetRot, nextRotationTargetRot, t);
 
@@ -549,6 +554,58 @@ class PathPlannerTrajectory {
     for (SwerveModuleState s in moduleStates) {
       s.speedMetersPerSecond *= scale;
     }
+  }
+
+  /// The rotation a holonomic robot has at a spot on the path, worked out the same way the
+  /// trajectory above does it: blended by distance between rotation targets (point towards
+  /// zones included) with cosine easing. The path's path points must be generated.
+  static Rotation2d holonomicRotationAt(
+      PathPlannerPath path, num waypointRelativePos) {
+    final points = path.pathPoints;
+    if (points.length < 2) {
+      return path.idealStartingState.rotation;
+    }
+
+    // the path point at or just before the spot
+    int k = 0;
+    while (k < points.length - 2 &&
+        points[k + 1].waypointPos <= waypointRelativePos) {
+      k++;
+    }
+
+    // how far along the path the spot is
+    final num segmentLength = points[k + 1].waypointPos - points[k].waypointPos;
+    final double pct = segmentLength > 0
+        ? ((waypointRelativePos - points[k].waypointPos) / segmentLength)
+            .clamp(0.0, 1.0)
+            .toDouble()
+        : 0.0;
+    final num distance = points[k].distanceAlongPath +
+        (points[k + 1].distanceAlongPath - points[k].distanceAlongPath) * pct;
+
+    // the rotation targets on either side of it
+    int prevIdx = 0;
+    Rotation2d prevRot = path.idealStartingState.rotation;
+    for (int i = k; i >= 0; i--) {
+      if (points[i].rotationTarget != null) {
+        prevIdx = i;
+        prevRot = points[i].rotationTarget!.rotation;
+        break;
+      }
+    }
+    final int nextIdx = _getNextRotationTargetIdx(path, k + 1);
+    final Rotation2d nextRot = points[nextIdx].rotationTarget!.rotation;
+
+    final num span = points[nextIdx].distanceAlongPath -
+        points[prevIdx].distanceAlongPath;
+    if (span <= 0) {
+      return nextRot;
+    }
+    final double t =
+        ((distance - points[prevIdx].distanceAlongPath) / span)
+            .clamp(0.0, 1.0)
+            .toDouble();
+    return _cosineInterpolate(prevRot, nextRot, t);
   }
 
   static int _getNextRotationTargetIdx(

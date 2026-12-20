@@ -166,76 +166,71 @@ class _SplitPathEditorState extends State<SplitPathEditor>
     if (w.nextControl != null) w.nextControl = w.nextControl! + delta;
   }
 
-  /// Rotation the main path has at a position: its nearest rotation target, or the direction of travel
-  Rotation2d _mainRotationAtPos(num pos) {
-    final PathPlannerPath main = widget.path;
-    final num last = max(main.waypoints.length - 1, 0);
-    final List<RotationTarget> keys = [RotationTarget(0, main.idealStartingState.rotation)];
-    final List<RotationTarget> targets = List.of(main.rotationTargets)
-      ..sort((a, b) => a.waypointRelativePos.compareTo(b.waypointRelativePos));
-    keys.addAll(targets);
-    keys.add(RotationTarget(last, main.goalEndState.rotation));
-
-    for (int i = 0; i < keys.length - 1; i++) {
-      final RotationTarget a = keys[i];
-      final RotationTarget b = keys[i + 1];
-      if (pos <= b.waypointRelativePos) {
-        final num span = b.waypointRelativePos - a.waypointRelativePos;
-        if (span <= 0) return b.rotation;
-        return a.rotation.interpolate(b.rotation, (pos - a.waypointRelativePos) / span);
-      }
-    }
-    return keys.last.rotation;
-  }
-
-  /// Put the green start at the end of the region's yellow line, with the main path's rotation.
-  /// The start cannot be moved anywhere else.
-  void _syncDivertStart() {
+  /// Close the diverge editor if the diverge path it shows is no longer part of the main path
+  /// (an undo removed its region, or the region no longer has that diverge path).
+  /// Returns true if it was closed. Does not call setState.
+  bool _dropOrphanedDivert() {
     final PathPlannerPath? divert = _divertTarget;
     final ObstacleRegion? region = _divertRegion;
-    if (divert == null || region == null) return;
+    if (divert == null) return false;
+    final bool owned = region != null &&
+        identical(region.divertPath, divert) &&
+        widget.path.obstacleRegions.any((r) => identical(r, region));
+    if (owned) return false;
+    _divertTarget = null;
+    _divertRegion = null;
+    _selectedHandle = null;
+    _selectedWaypoint = null;
+    return true;
+  }
 
-    final Translation2d at = widget.path.samplePath(region.endPos);
-    if (divert.waypoints.isEmpty) {
-      divert.addWaypoint(at);
-    } else {
-      _moveWaypoint(divert.waypoints.first, at);
+  /// Send the main path to the robot. A diverge path is saved inside it, so it is always the
+  /// main path that gets hot reloaded.
+  void _hotReload() {
+    if (widget.hotReload) {
+      widget.telemetry?.hotReloadPath(widget.path);
     }
-    divert.rotationTargets.removeWhere((t) => t.waypointRelativePos == 0);
-    final Rotation2d startRotation = _mainRotationAtPos(region.endPos);
-    divert.rotationTargets.add(RotationTarget(0, startRotation));
-    divert.idealStartingState.rotation = startRotation;
-    divert.generateAndSavePath();
   }
 
   /// Move the red end anywhere on the field
   void _moveDivertEnd(Offset local) {
     final Translation2d to =
         Translation2d(_xPixelsToMeters(local.dx), _yPixelsToMeters(local.dy));
-    final before = PathPlannerPath.cloneWaypoints(_path.waypoints);
+    // undo/redo must change this diverge path even if another path is open by then
+    final PathPlannerPath target = _path;
+    final before = PathPlannerPath.cloneWaypoints(target.waypoints);
     widget.undoStack.add(Change(
       before,
       () {
         setState(() {
           _selectedHandle = null;
-          _moveWaypoint(_path.waypoints.last, to);
-          _generateAndSave();
+          _moveWaypoint(target.waypoints.last, to);
+          _generateAndSave(target);
         });
+        _hotReload();
         widget.onPathChanged?.call();
       },
       (oldValue) {
         setState(() {
-          _path.waypoints = PathPlannerPath.cloneWaypoints(oldValue);
-          _generateAndSave();
+          target.waypoints = PathPlannerPath.cloneWaypoints(oldValue);
+          _generateAndSave(target);
         });
+        _hotReload();
         widget.onPathChanged?.call();
       },
     ));
   }
 
-  /// Regenerate the active path, then save the main path so pivots are written to its file
-  void _generateAndSave() {
-    _path.generateAndSavePath();
+  /// Regenerate the edited path (the open one if none is given), keep every diverge path's
+  /// start on the main path, then save the main path file (diverge paths are saved inside it)
+  void _generateAndSave([PathPlannerPath? target]) {
+    if (target == null) _dropOrphanedDivert();
+    final PathPlannerPath edited = target ?? _path;
+    if (!identical(edited, widget.path)) {
+      edited.generatePathPoints();
+    }
+    widget.path.generatePathPoints();
+    PivotRoute.syncDivertStarts(widget.path);
     widget.path.saveFile();
     _simulatePath();
   }
@@ -285,9 +280,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
         widget.path.obstacleRegions[regionIdx].pickupZone = List.of(zone);
         widget.path.saveFile();
       });
-      if (widget.hotReload) {
-        widget.telemetry?.hotReloadPath(widget.path);
-      }
+      _hotReload();
     }
 
     widget.undoStack.add(Change(
@@ -387,16 +380,17 @@ class _SplitPathEditorState extends State<SplitPathEditor>
 
   /// Open the diverge path for a region on this same path. Creates it the first time.
   void _openDivertEditor(int index) {
-    final region = _path.obstacleRegions[index];
+    final region = widget.path.obstacleRegions[index];
     if (region.divertPath == null) {
+      // it says "use default constraints", so start it with the defaults from Settings
       final diverge = PathPlannerPath.defaultPath(
-        pathDir: _path.pathDir,
-        fs: _path.fs,
-        name: '${_path.name} diverge ${index + 1}',
+        pathDir: widget.path.pathDir,
+        fs: widget.path.fs,
+        name: '${widget.path.name} diverge ${index + 1}',
+        constraints: _getDefaultConstraints(),
       );
       diverge.isNested = true;
       region.divertPath = diverge;
-      widget.onPathChanged?.call();
     }
 
     setState(() {
@@ -404,14 +398,18 @@ class _SplitPathEditorState extends State<SplitPathEditor>
       _divertRegion = region;
       _selectedRegion = index;
       _selectedWaypoint = null;
+      _generateAndSave(region.divertPath);
     });
-    _syncDivertStart();
-    _simulatePath();
+    _hotReload();
     widget.onPathChanged?.call();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_dropOrphanedDivert()) {
+      // the preview still shows the diverge path that is gone
+      WidgetsBinding.instance.addPostFrameCallback((_) => _simulatePath());
+    }
     _checkViewMode();
     ColorScheme colorScheme = Theme.of(context).colorScheme;
 
@@ -464,25 +462,30 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                   setState(() => _selectedHandle = handle);
                   return;
                 }
+                // undo/redo must change this path even if another path is open by then
+                final PathPlannerPath target = _path;
+                final Translation2d tapPos = Translation2d(
+                    _xPixelsToMeters(details.localPosition.dx),
+                    _yPixelsToMeters(details.localPosition.dy));
                 widget.undoStack.add(Change(
-                  PathPlannerPath.cloneWaypoints(waypoints),
+                  PathPlannerPath.cloneWaypoints(target.waypoints),
                   () {
                     setState(() {
-                      _path.addWaypoint(Translation2d(
-                          _xPixelsToMeters(details.localPosition.dx),
-                          _yPixelsToMeters(details.localPosition.dy)));
-                      _generateAndSave();
+                      target.addWaypoint(tapPos);
+                      _generateAndSave(target);
                     });
-                    _simulatePath();
+                    _hotReload();
+                    widget.onPathChanged?.call();
                   },
                   (oldValue) {
                     setState(() {
-                      _path.waypoints =
+                      target.waypoints =
                           PathPlannerPath.cloneWaypoints(oldValue);
                       _setSelectedWaypoint(null);
-                      _generateAndSave();
-                      _simulatePath();
+                      _generateAndSave(target);
                     });
+                    _hotReload();
+                    widget.onPathChanged?.call();
                   },
                 ));
               },
@@ -531,6 +534,8 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                     PathPainterUtil.uiPointSizeToPixels(
                         15, PathPainter.scale, widget.fieldImage));
                 for (int i = 0; i < _path.pathPoints.length; i++) {
+                  // a diverge path's start rotation is locked to the main path's
+                  if (_divertTarget != null && i == 0) continue;
                   Rotation2d rotation;
                   Translation2d pos;
                   if (i == 0) {
@@ -682,103 +687,102 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                 }
                 if (_draggedPoint != null) {
                   _draggedPoint!.stopDragging();
-                  int index = waypoints.indexOf(_draggedPoint!);
-                  Waypoint dragEnd = _draggedPoint!.clone();
+                  // undo/redo must change this path even if another path is open by then
+                  final PathPlannerPath target = _path;
+                  final Waypoint dragged = _draggedPoint!;
+                  int index = target.waypoints.indexOf(dragged);
+                  Waypoint dragEnd = dragged.clone();
                   widget.undoStack.add(Change(
                     _dragOldValue,
                     () {
                       setState(() {
-                        if (waypoints[index] != _draggedPoint) {
-                          waypoints[index] = dragEnd.clone();
+                        if (index >= 0 &&
+                            index < target.waypoints.length &&
+                            !identical(target.waypoints[index], dragged)) {
+                          target.waypoints[index] = dragEnd.clone();
                         }
-                        _generateAndSave();
-                        _simulatePath();
-                        widget.onPathChanged?.call();
+                        _generateAndSave(target);
                       });
-                      if (widget.hotReload) {
-                        widget.telemetry?.hotReloadPath(_path);
-                      }
+                      _hotReload();
+                      widget.onPathChanged?.call();
                     },
                     (oldValue) {
                       setState(() {
-                        waypoints[index] = oldValue!.clone();
-                        _generateAndSave();
-                        _simulatePath();
-                        widget.onPathChanged?.call();
+                        if (index >= 0 && index < target.waypoints.length) {
+                          target.waypoints[index] = oldValue!.clone();
+                        }
+                        _generateAndSave(target);
                       });
-                      if (widget.hotReload) {
-                        widget.telemetry?.hotReloadPath(_path);
-                      }
+                      _hotReload();
+                      widget.onPathChanged?.call();
                     },
                   ));
                   _draggedPoint = null;
                 } else if (_draggedRotationIdx != null) {
+                  // undo/redo must change this path even if another path is open by then
+                  final PathPlannerPath target = _path;
+                  void changed() {
+                    _hotReload();
+                    widget.onPathChanged?.call();
+                  }
+
                   if (_draggedRotationIdx == -2) {
-                    final endRotation = _path.idealStartingState.rotation;
+                    final endRotation = target.idealStartingState.rotation;
                     widget.undoStack.add(Change(
                       _dragRotationOldValue,
                       () {
                         setState(() {
-                          _path.idealStartingState.rotation = endRotation;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
+                          target.idealStartingState.rotation = endRotation;
+                          _generateAndSave(target);
                         });
+                        changed();
                       },
                       (oldValue) {
                         setState(() {
-                          _path.idealStartingState.rotation = oldValue!;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
+                          target.idealStartingState.rotation = oldValue!;
+                          _generateAndSave(target);
                         });
+                        changed();
                       },
                     ));
                   } else if (_draggedRotationIdx == -1) {
-                    final endRotation = _path.goalEndState.rotation;
+                    final endRotation = target.goalEndState.rotation;
                     widget.undoStack.add(Change(
                       _dragRotationOldValue,
                       () {
                         setState(() {
-                          _path.goalEndState.rotation = endRotation;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
+                          target.goalEndState.rotation = endRotation;
+                          _generateAndSave(target);
                         });
+                        changed();
                       },
                       (oldValue) {
                         setState(() {
-                          _path.goalEndState.rotation = oldValue!;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
+                          target.goalEndState.rotation = oldValue!;
+                          _generateAndSave(target);
                         });
+                        changed();
                       },
                     ));
                   } else {
                     int rotationIdx = _draggedRotationIdx!;
                     final endRotation =
-                        _path.rotationTargets[rotationIdx].rotation;
+                        target.rotationTargets[rotationIdx].rotation;
+                    void setRotation(Rotation2d rotation) {
+                      setState(() {
+                        if (rotationIdx < target.rotationTargets.length) {
+                          target.rotationTargets[rotationIdx].rotation =
+                              rotation;
+                        }
+                        _generateAndSave(target);
+                      });
+                      changed();
+                    }
+
                     widget.undoStack.add(Change(
                       _dragRotationOldValue,
-                      () {
-                        setState(() {
-                          _path.rotationTargets[rotationIdx].rotation =
-                              endRotation;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
-                        });
-                      },
-                      (oldValue) {
-                        setState(() {
-                          _path.rotationTargets[rotationIdx].rotation =
-                              oldValue!;
-                          _generateAndSave();
-                          _simulatePath();
-                          widget.onPathChanged?.call();
-                        });
-                      },
+                      () => setRotation(endRotation),
+                      (oldValue) => setRotation(oldValue!),
                     ));
                   }
                   _draggedRotationIdx = null;
@@ -879,6 +883,9 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                 child: Padding(
                   padding: const EdgeInsets.all(8.0),
                   child: PathTree(
+                    // a new tree for each path, so no tree state (or its undo) carries over
+                    // between the main path and a diverge path
+                    key: ObjectKey(_path),
                     path: _path,
                     pathRuntime: _simTraj?.getTotalTimeSeconds(),
                     runtimeDisplay: _runtimeDisplay,
@@ -924,9 +931,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                         _simulatePath();
                       });
 
-                      if (widget.hotReload) {
-                        widget.telemetry?.hotReloadPath(_path);
-                      }
+                      _hotReload();
 
                       widget.onPathChanged?.call();
                     },
@@ -935,24 +940,25 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                         _generateAndSave();
                       });
 
-                      if (widget.hotReload) {
-                        widget.telemetry?.hotReloadPath(_path);
-                      }
+                      _hotReload();
 
                       widget.onPathChanged?.call();
                     },
                     onWaypointDeleted: (waypointIdx) {
+                      // undo/redo must change this path even if another path is open by then
+                      final PathPlannerPath target = _path;
                       widget.undoStack.add(Change(
                         [
-                          PathPlannerPath.cloneWaypoints(_path.waypoints),
+                          PathPlannerPath.cloneWaypoints(target.waypoints),
                           PathPlannerPath.cloneConstraintZones(
-                              _path.constraintZones),
+                              target.constraintZones),
                           PathPlannerPath.cloneEventMarkers(
-                              _path.eventMarkers),
+                              target.eventMarkers),
                           PathPlannerPath.cloneRotationTargets(
-                              _path.rotationTargets),
+                              target.rotationTargets),
                           PathPlannerPath.clonePointTowardsZones(
-                              _path.pointTowardsZones),
+                              target.pointTowardsZones),
+                          target.snapshotRegionRanges(),
                         ],
                         () {
                           setState(() {
@@ -961,51 +967,56 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                             _waypointsTreeController.setSelectedWaypoint(null);
 
                             Waypoint w =
-                                _path.waypoints.removeAt(waypointIdx);
+                                target.waypoints.removeAt(waypointIdx);
 
                             if (w.isEndPoint) {
-                              waypoints[_path.waypoints.length - 1]
+                              target.waypoints[target.waypoints.length - 1]
                                   .nextControl = null;
                             } else if (w.isStartPoint) {
-                              waypoints[0].prevControl = null;
+                              target.waypoints[0].prevControl = null;
                             }
 
+                            num adjust(num pos) =>
+                                _adjustDeletedWaypointRelativePos(
+                                    target, pos, waypointIdx);
+
                             for (ConstraintsZone zone
-                                in _path.constraintZones) {
+                                in target.constraintZones) {
                               zone.minWaypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      zone.minWaypointRelativePos, waypointIdx);
+                                  adjust(zone.minWaypointRelativePos);
                               zone.maxWaypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      zone.maxWaypointRelativePos, waypointIdx);
+                                  adjust(zone.maxWaypointRelativePos);
                             }
 
                             for (PointTowardsZone zone
-                                in _path.pointTowardsZones) {
+                                in target.pointTowardsZones) {
                               zone.minWaypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      zone.minWaypointRelativePos, waypointIdx);
+                                  adjust(zone.minWaypointRelativePos);
                               zone.maxWaypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      zone.maxWaypointRelativePos, waypointIdx);
+                                  adjust(zone.maxWaypointRelativePos);
                             }
 
-                            for (EventMarker m in _path.eventMarkers) {
+                            for (EventMarker m in target.eventMarkers) {
                               m.waypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      m.waypointRelativePos, waypointIdx);
+                                  adjust(m.waypointRelativePos);
                             }
 
                             for (RotationTarget t
-                                in _path.rotationTargets) {
+                                in target.rotationTargets) {
                               t.waypointRelativePos =
-                                  _adjustDeletedWaypointRelativePos(
-                                      t.waypointRelativePos, waypointIdx);
+                                  adjust(t.waypointRelativePos);
                             }
 
-                            _generateAndSave();
-                            _simulatePath();
+                            for (ObstacleRegion r in target.obstacleRegions) {
+                              r.startPos = adjust(r.startPos);
+                              r.endPos = adjust(r.endPos);
+                            }
+                            target.clampRegionRanges();
+
+                            _generateAndSave(target);
                           });
+                          _hotReload();
+                          widget.onPathChanged?.call();
                         },
                         (oldValue) {
                           setState(() {
@@ -1013,24 +1024,27 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                             _hoveredWaypoint = null;
                             _waypointsTreeController.setSelectedWaypoint(null);
 
-                            _path.waypoints =
+                            target.waypoints =
                                 PathPlannerPath.cloneWaypoints(
                                     oldValue[0] as List<Waypoint>);
-                            _path.constraintZones =
+                            target.constraintZones =
                                 PathPlannerPath.cloneConstraintZones(
                                     oldValue[1] as List<ConstraintsZone>);
-                            _path.eventMarkers =
+                            target.eventMarkers =
                                 PathPlannerPath.cloneEventMarkers(
                                     oldValue[2] as List<EventMarker>);
-                            _path.rotationTargets =
+                            target.rotationTargets =
                                 PathPlannerPath.cloneRotationTargets(
                                     oldValue[3] as List<RotationTarget>);
-                            _path.pointTowardsZones =
+                            target.pointTowardsZones =
                                 PathPlannerPath.clonePointTowardsZones(
                                     oldValue[4] as List<PointTowardsZone>);
-                            _generateAndSave();
-                            _simulatePath();
+                            target.restoreRegionRanges(
+                                oldValue[5] as List<RegionRange>);
+                            _generateAndSave(target);
                           });
+                          _hotReload();
+                          widget.onPathChanged?.call();
                         },
                       ));
                     },
@@ -1110,7 +1124,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
             right: 8,
             child: FilledButton(
               onPressed: _closeDivertEditor,
-              child: const Text('Live v11'),
+              child: const Text('Back to main path'),
             ),
           ),
         if (_divertTarget == null && _pivotIndices().isNotEmpty)
@@ -1172,6 +1186,8 @@ class _SplitPathEditorState extends State<SplitPathEditor>
 
   // marked as async so it can be called from initState
   void _simulatePath() async {
+    if (!mounted) return;
+    _dropOrphanedDivert();
     _checkViewMode();
     if (widget.simulate) {
       setState(() {
@@ -1250,7 +1266,8 @@ class _SplitPathEditorState extends State<SplitPathEditor>
     );
   }
 
-  num _adjustDeletedWaypointRelativePos(num pos, int deletedWaypointIdx) {
+  num _adjustDeletedWaypointRelativePos(
+      PathPlannerPath target, num pos, int deletedWaypointIdx) {
     if (pos >= deletedWaypointIdx + 1) {
       return pos - 1.0;
     } else if (pos >= deletedWaypointIdx) {
@@ -1263,7 +1280,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
       int segment = pos.floor();
       double segmentPct = pos % 1.0;
 
-      return min(_path.waypoints.length - 1,
+      return min(target.waypoints.length - 1,
           ((segment + (0.5 * segmentPct)) * 20).round() / 20.0);
     }
 
@@ -1307,6 +1324,8 @@ class _SplitPathEditorState extends State<SplitPathEditor>
       maxAngularAccelerationDeg:
           widget.prefs.getDouble(PrefsKeys.defaultMaxAngAccel) ??
               Defaults.defaultMaxAngAccel,
+      nominalVoltage: widget.prefs.getDouble(PrefsKeys.defaultNominalVoltage) ??
+          Defaults.defaultNominalVoltage,
     );
   }
 }

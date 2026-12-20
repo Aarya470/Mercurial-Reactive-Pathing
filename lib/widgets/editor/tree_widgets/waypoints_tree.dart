@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:pathplanner/path/constraints_zone.dart';
 import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/path/point_towards_zone.dart';
 import 'package:pathplanner/path/rotation_target.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -311,21 +312,24 @@ class _WaypointsTreeState extends State<WaypointsTree> {
             runSpacing: 8.0,
             alignment: WrapAlignment.center,
             children: [
-              if (widget.holonomicMode)
+              // a diverge path's start rotation comes from the main path
+              if (widget.holonomicMode &&
+                  !(widget.path.isNested && waypointIdx == 0))
                 Tooltip(
                   message: 'Add Rotation Target at Waypoint',
                   child: IconButton(
                     onPressed: () {
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack.add(Change(
                         PathPlannerPath.cloneRotationTargets(
-                            widget.path.rotationTargets),
+                            path.rotationTargets),
                         () {
-                          widget.path.rotationTargets.add(
+                          path.rotationTargets.add(
                               RotationTarget(waypointIdx, const Rotation2d()));
                           widget.onPathChanged?.call();
                         },
                         (oldValue) {
-                          widget.path.rotationTargets =
+                          path.rotationTargets =
                               PathPlannerPath.cloneRotationTargets(oldValue);
                           widget.onPathChanged?.call();
                         },
@@ -339,18 +343,22 @@ class _WaypointsTreeState extends State<WaypointsTree> {
                   message: 'Create New Waypoint After',
                   child: IconButton(
                     onPressed: () {
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack.add(Change(
                         [
-                          PathPlannerPath.cloneWaypoints(widget.path.waypoints),
+                          PathPlannerPath.cloneWaypoints(path.waypoints),
                           PathPlannerPath.cloneConstraintZones(
-                              widget.path.constraintZones),
+                              path.constraintZones),
                           PathPlannerPath.cloneEventMarkers(
-                              widget.path.eventMarkers),
+                              path.eventMarkers),
                           PathPlannerPath.cloneRotationTargets(
-                              widget.path.rotationTargets),
+                              path.rotationTargets),
+                          PathPlannerPath.clonePointTowardsZones(
+                              path.pointTowardsZones),
+                          path.snapshotRegionRanges(),
                         ],
                         () {
-                          widget.path.insertWaypointAfter(waypointIdx);
+                          path.insertWaypointAfter(waypointIdx);
                           widget.onPathChanged?.call();
                         },
                         (oldValue) {
@@ -358,18 +366,23 @@ class _WaypointsTreeState extends State<WaypointsTree> {
                           widget.onWaypointHovered?.call(null);
                           widget.onWaypointSelected?.call(null);
 
-                          widget.path.waypoints =
+                          path.waypoints =
                               PathPlannerPath.cloneWaypoints(
                                   oldValue[0] as List<Waypoint>);
-                          widget.path.constraintZones =
+                          path.constraintZones =
                               PathPlannerPath.cloneConstraintZones(
                                   oldValue[1] as List<ConstraintsZone>);
-                          widget.path.eventMarkers =
+                          path.eventMarkers =
                               PathPlannerPath.cloneEventMarkers(
                                   oldValue[2] as List<EventMarker>);
-                          widget.path.rotationTargets =
+                          path.rotationTargets =
                               PathPlannerPath.cloneRotationTargets(
                                   oldValue[3] as List<RotationTarget>);
+                          path.pointTowardsZones =
+                              PathPlannerPath.clonePointTowardsZones(
+                                  oldValue[4] as List<PointTowardsZone>);
+                          path.restoreRegionRanges(
+                              oldValue[5] as List<RegionRange>);
 
                           widget.onPathChanged?.call();
                         },
@@ -478,42 +491,44 @@ class _WaypointsTreeState extends State<WaypointsTree> {
                       Pose2d link = Waypoint.linked[name]!;
                       Translation2d anchor = link.translation;
 
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack
-                          .add(_waypointChange(waypoints[waypointIdx], () {
-                        waypoints[waypointIdx].linkedName = name;
-                        waypoints[waypointIdx].move(anchor.x, anchor.y);
+                          .add(_waypointChange(path.waypoints[waypointIdx], () {
+                        path.waypoints[waypointIdx].linkedName = name;
+                        path.waypoints[waypointIdx].move(anchor.x, anchor.y);
 
                         if (waypointIdx == 0) {
                           // Update the ideal starting state rotation
-                          widget.path.idealStartingState.rotation =
+                          path.idealStartingState.rotation =
                               link.rotation;
-                        } else if (waypointIdx == waypoints.length - 1) {
+                        } else if (waypointIdx == path.waypoints.length - 1) {
                           // Update the goal end state rotation
-                          widget.path.goalEndState.rotation = link.rotation;
+                          path.goalEndState.rotation = link.rotation;
                         }
                       }, (oldVal) {
-                        waypoints[waypointIdx] = oldVal.clone();
+                        path.waypoints[waypointIdx] = oldVal.clone();
                       }));
                     } else {
                       // Create new linked waypoint
+                      final PathPlannerPath path = widget.path;
                       widget.undoStack
-                          .add(_waypointChange(waypoints[waypointIdx], () {
-                        waypoints[waypointIdx].linkedName = name;
+                          .add(_waypointChange(path.waypoints[waypointIdx], () {
+                        path.waypoints[waypointIdx].linkedName = name;
 
                         Rotation2d linkRotation = const Rotation2d();
                         if (waypointIdx == 0) {
                           // Use ideal starting state rotation
                           linkRotation =
-                              widget.path.idealStartingState.rotation;
-                        } else if (waypointIdx == waypoints.length - 1) {
+                              path.idealStartingState.rotation;
+                        } else if (waypointIdx == path.waypoints.length - 1) {
                           // Use goal end state rotation
-                          linkRotation = widget.path.goalEndState.rotation;
+                          linkRotation = path.goalEndState.rotation;
                         }
 
                         Waypoint.linked[name] =
-                            Pose2d(waypoints[waypointIdx].anchor, linkRotation);
+                            Pose2d(path.waypoints[waypointIdx].anchor, linkRotation);
                       }, (oldVal) {
-                        waypoints[waypointIdx] = oldVal.clone();
+                        path.waypoints[waypointIdx] = oldVal.clone();
                         Waypoint.linked.remove(name);
                       }));
                     }
@@ -529,19 +544,19 @@ class _WaypointsTreeState extends State<WaypointsTree> {
 
   Change _waypointChange(
       Waypoint waypoint, VoidCallback execute, Function(Waypoint oldVal) undo) {
+    // the tree can be gone by the time of an undo (another path is open)
+    final VoidCallback? onPathChanged = widget.onPathChanged;
     return Change(
       waypoint.clone(),
       () {
-        setState(() {
-          execute.call();
-          widget.onPathChanged?.call();
-        });
+        execute.call();
+        if (mounted) setState(() {});
+        onPathChanged?.call();
       },
       (oldVal) {
-        setState(() {
-          undo.call(oldVal);
-          widget.onPathChanged?.call();
-        });
+        undo.call(oldVal);
+        if (mounted) setState(() {});
+        onPathChanged?.call();
       },
     );
   }
