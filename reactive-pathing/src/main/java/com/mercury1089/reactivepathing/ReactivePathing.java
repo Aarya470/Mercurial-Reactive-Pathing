@@ -471,9 +471,9 @@ public class ReactivePathing {
         return new ChassisSpeeds(vx, vy, omega);
     }
 
-    // 10% over the limit, but at least 0.05 over (so really slow paths can still correct)
+    // 10% over the limit, so the path correction has a little room but a slow path stays slow
     static double withRoom(double max) {
-        return Math.max(max * 1.1, max + 0.05);
+        return max * 1.1;
     }
 
     // the fastest a path is allowed to go anywhere: its own limits, or a faster speed zone

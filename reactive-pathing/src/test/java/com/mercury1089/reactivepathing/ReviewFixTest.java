@@ -186,7 +186,7 @@ public class ReviewFixTest extends SimulatedRobotTest {
     public void speedsAreKeptUnderThePathsLimit() {
         PathConstraints slow = new PathConstraints(0.2, 0.2, 1.0, 1.0);
         ChassisSpeeds limited = ReactivePathing.limitSpeeds(new ChassisSpeeds(3, 4, -5), slow);
-        assertEquals(0.25, Math.hypot(limited.vxMetersPerSecond, limited.vyMetersPerSecond), 1e-9);
+        assertEquals(0.22, Math.hypot(limited.vxMetersPerSecond, limited.vyMetersPerSecond), 1e-9);
         assertEquals(0.75, limited.vxMetersPerSecond / limited.vyMetersPerSecond, 1e-9); // same direction (3:4)
         assertEquals(-1.1, limited.omegaRadiansPerSecond, 1e-9);
         // under the limit: not touched
@@ -223,6 +223,27 @@ public class ReviewFixTest extends SimulatedRobotTest {
             fastest = Math.max(fastest, Math.hypot(drive.speeds.vxMetersPerSecond, drive.speeds.vyMetersPerSecond));
         }
         assertTrue(fastest <= ReactivePathing.withRoom(0.3) + 1e-9, "0.3 m/s path drove " + fastest);
+    }
+
+    // a 0.1 m/s path followed by progress: the creep speed and the path correction together
+    // must never send more than 0.11 m/s, even starting a little off the path
+    @Test
+    public void aVerySlowPathNeverGoesFasterThanItsLimit() throws Exception {
+        ReactivePathing.followByProgress();
+        PathPlannerPath slow = new PathPlannerPath(
+                PathPlannerPath.waypointsFromPoses(new Pose2d(2, 4, Rotation2d.kZero), new Pose2d(3, 4, Rotation2d.kZero)),
+                new PathConstraints(0.1, 0.1, 0.1, 0.1), null, new GoalEndState(0, Rotation2d.kZero));
+        drive.pose = new Pose2d(2.0, 4.1, Rotation2d.kZero);
+        Command follow = ReactivePathing.followPath(slow);
+        CommandScheduler.getInstance().schedule(follow);
+        double fastest = 0;
+        for (int i = 0; i < 300; i++) {
+            loop();
+            fastest = Math.max(fastest, Math.hypot(drive.speeds.vxMetersPerSecond, drive.speeds.vyMetersPerSecond));
+        }
+        CommandScheduler.getInstance().cancelAll();
+        ReactivePathing.followByTime();
+        assertTrue(fastest <= 0.11 + 1e-9, "0.1 m/s path drove " + fastest);
     }
 
     // ---------------------------------------------------------------- 1: stopping can't hang

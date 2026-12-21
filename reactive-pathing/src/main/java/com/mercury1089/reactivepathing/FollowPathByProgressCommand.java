@@ -164,11 +164,13 @@ class FollowPathByProgressCommand extends Command {
         target.feedforwards = ahead.feedforwards;
 
         // the path starts at 0 speed, so without this we'd never get going. creep forward instead
-        if (!nearTheEnd && Math.abs(ahead.linearVelocity) < MIN_SPEED) {
-            double vx = MIN_SPEED * here.heading.getCos();
-            double vy = MIN_SPEED * here.heading.getSin();
+        // never creep faster than half the path's own speed limit, so a slow path stays slow
+        double creep = Math.min(MIN_SPEED, ReactivePathing.fastestOf(path).maxVelocityMPS() / 2);
+        if (!nearTheEnd && Math.abs(ahead.linearVelocity) < creep) {
+            double vx = creep * here.heading.getCos();
+            double vy = creep * here.heading.getSin();
             target.fieldSpeeds = new ChassisSpeeds(vx, vy, ahead.fieldSpeeds.omegaRadiansPerSecond);
-            target.linearVelocity = MIN_SPEED;
+            target.linearVelocity = creep;
         }
         return target;
     }

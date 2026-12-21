@@ -2,6 +2,10 @@
 
 Each version's notes show in the app under **What's new**, and on its GitHub release.
 
+## 2.6.3
+
+- Fixed: on a very slow path, a divert could still go about 50% faster than its speed limit (0.15 m/s on a 0.1 m/s path). The speed sent to the drive is now never more than the path's limit plus 10%, and in follow-by-progress mode the robot creeps at no more than half the path's limit to get going.
+
 ## 2.6.2
 
 - Fixed: a new divert path was saved at 3 m/s and 3 m/s² even though it said "Use Default Constraints" and the defaults in Settings were lower, so the robot drove it too fast. New divert paths now get the defaults from Settings, and divert paths that use the defaults are updated when you change the defaults. When you open a project, an older divert path like this gets the same speeds as its main path. Opening a project never uses this computer's Settings, so a teammate's laptop won't change your speeds.
