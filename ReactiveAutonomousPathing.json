@@ -1,7 +1,7 @@
 {
     "fileName": "ReactiveAutonomousPathing.json",
     "name": "ReactiveAutonomousPathing",
-    "version": "2.6.2",
+    "version": "2.6.3",
     "uuid": "592248b3-9c0a-4ccc-adf7-10f6f0189a04",
     "frcYear": "2026",
     "mavenUrls": [
@@ -33,7 +33,7 @@
         {
             "groupId": "io.github.aarya470",
             "artifactId": "ReactiveAutonomousPathing-java",
-            "version": "2.6.2"
+            "version": "2.6.3"
         }
     ],
     "jniDependencies": [],
