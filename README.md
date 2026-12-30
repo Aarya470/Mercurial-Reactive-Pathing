@@ -48,7 +48,7 @@ https://aarya470.github.io/Mercurial-Reactive-Pathing/ReactiveAutonomousPathing.
 
 For PhotonVision cameras, also install [PhotonLib](https://docs.photonvision.org/en/latest/docs/programming/photonlib/adding-vendordep.html), with the same version as PhotonVision on your coprocessor.
 
-### 2. Swap one line in your drivetrain
+### 2. Change one line in drivetrain
 
 Where you call `AutoBuilder.configure(...)`, call `ReactivePathing.configure(...)` instead, **with the same arguments**:
 
@@ -133,7 +133,7 @@ How it behaves:
 - **The switch:** with `reactOnlyWhen(...)` off, it doesn't avoid robots or react to regions (it is read when each command starts).
 - It doesn't line up exactly at the end: PathPlanner stops when its path is done. For an exact line-up, follow it with your own alignment command.
 
-### 5. Follow paths by progress instead of time (optional)
+### 5. Follow paths by progress instead of time (optional) COMMAND BASED VS TIME BASED
 
 Normally, like official PathPlanner, a path is a schedule: every moment the robot aims for where the schedule says it should be by then, and the path ends when the time is up. If the robot gets bumped, slowed down by defense or a low battery, or held up, it chases a point that has already moved on, and it can end the path short of where it should be.
 
